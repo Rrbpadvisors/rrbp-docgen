@@ -1,0 +1,12 @@
+# Office server / LAN:   docker compose up -d     ->  http://<server-ip>:8000
+services:
+  docgen:
+    build: .
+    image: rrbp-docgen-web:1.0
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    volumes:
+      - docgen_data:/data
+volumes:
+  docgen_data:

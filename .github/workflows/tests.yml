@@ -1,0 +1,23 @@
+# Runs the self-tests on every change pushed to GitHub. A red cross here means: do not merge to main.
+name: Tests
+on:
+  push:
+  pull_request:
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install LibreOffice and fonts (for PDF tests)
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq libreoffice-writer fonts-crosextra-caladea fonts-crosextra-carlito
+      - name: Install libraries
+        run: pip install -r requirements-web.txt
+      - name: Engine tests
+        run: python tests/test_engine.py
+      - name: Web tests
+        run: python tests/test_web.py
+      - name: Upgrade test (old database keeps its data)
+        run: python tests/test_upgrade.py

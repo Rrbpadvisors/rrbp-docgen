@@ -1,0 +1,19 @@
+# One environment of RRBP DocGen (live or test). Started by deploy/deploy.sh - not by hand.
+# Each environment is a separate compose project (docgen-live / docgen-test) with its OWN data volume,
+# so the test site never sees or changes live client data.
+services:
+  docgen:
+    build:
+      context: ..
+      args:
+        GIT_SHA: ${GIT_SHA:-dev}
+    image: rrbp-docgen:${DOCGEN_ENV:-live}
+    restart: unless-stopped
+    environment:
+      DOCGEN_ENV: ${DOCGEN_ENV:-live}
+    ports:
+      - "127.0.0.1:${DOCGEN_PORT:-8000}:8000"   # only reachable through Caddy (HTTPS)
+    volumes:
+      - data:/data
+volumes:
+  data:

@@ -1,0 +1,632 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RRBP DocGen</title>
+<meta name="description" content="RRBP DocGen — compliance document generator. RRBP Advisors, www.rrbp.in">
+<link rel="icon" href="/static/icon.png">
+<link rel="stylesheet" href="/static/styles.css">
+<script defer src="/static/app.js"></script>
+<script defer src="/static/alpine.min.js"></script>
+</head>
+<body x-data="shell()" x-init="boot()">
+
+<!-- ================================================================ SIGN IN / SETUP -->
+<template x-if="$store.app.ready && !$store.app.user">
+  <div class="auth" x-data="authPage()">
+    <div class="auth-brand">
+      <div>
+        <div class="brand-logo"><img src="/api/logo" alt="RRBP" x-show="!$store.app.noLogo" @error="$store.app.noLogo=true"><span class="brand-mark" x-show="$store.app.noLogo">RRBP</span></div>
+        <div class="title">RRBP DocGen</div>
+        <div class="rule"></div>
+        <div class="tag">Board resolutions, notices, declarations, applications and regulator letters — generated from one client master, on the right letterhead, in Word and PDF.</div>
+      </div>
+      <div class="foot">RRBP Advisors · GIFT City | Ahmedabad | Delhi | Mumbai · <a href="https://www.rrbp.in" target="_blank" rel="noopener" style="color:#fff">www.rrbp.in</a></div>
+    </div>
+    <div class="auth-form">
+      <form class="box stack" @submit.prevent="submit()">
+        <div>
+          <h1 x-text="$store.app.needsSetup ? 'First-time setup' : 'Sign in'"></h1>
+          <p class="muted" x-show="$store.app.needsSetup">Create the first partner account. Enter the setup code shown in the server window (also saved in <span class="mono">setup_code.txt</span> in the data folder).</p>
+          <p class="muted" x-show="!$store.app.needsSetup">Use the account your partner created for you.</p>
+        </div>
+        <template x-if="$store.app.needsSetup">
+          <div class="stack">
+            <label class="f"><span>Setup code</span><input type="text" x-model="code" placeholder="XXXX-XXXX-XXXX" required autocomplete="off"></label>
+            <label class="f"><span>Your full name</span><input type="text" x-model="full_name" placeholder="Bharat Prajapat" required></label>
+            <label class="f"><span>Email</span><input type="email" x-model="email" placeholder="cs@rrbp.in"></label>
+          </div>
+        </template>
+        <label class="f"><span>Username</span><input type="text" x-model="username" autocomplete="username" required autofocus></label>
+        <label class="f"><span>Password</span><input type="password" x-model="password" :autocomplete="$store.app.needsSetup ? 'new-password' : 'current-password'" required></label>
+        <template x-if="$store.app.needsSetup">
+          <label class="f"><span>Confirm password</span><input type="password" x-model="password2" autocomplete="new-password" required>
+            <span class="muted small" style="margin-top:4px">At least 10 characters, with upper- and lower-case letters and a number.</span></label>
+        </template>
+        <div class="err" x-show="error" x-text="error"></div>
+        <button class="primary big" :disabled="busy"><span class="spinner" x-show="busy"></span><span x-text="$store.app.needsSetup ? 'Create account and sign in' : 'Sign in'"></span></button>
+      </form>
+    </div>
+  </div>
+</template>
+
+<!-- ================================================================ APP -->
+<div class="envbar" x-cloak x-show="$store.app.ready && $store.app.info.env && $store.app.info.env !== 'live'">
+  <b x-text="($store.app.info.env||'').toUpperCase() + ' ENVIRONMENT'"></b> — for trying out changes. Do not use for real client documents.
+  <span class="mono" x-text="'v' + $store.app.info.version + ' · ' + $store.app.info.commit"></span>
+</div>
+<template x-if="$store.app.ready && $store.app.user">
+<div class="layout" x-data="accountModal()">
+  <aside class="sidebar" :class="$store.app.menuOpen && 'open'">
+    <div class="topbar"><button @click="$store.app.menuOpen = !$store.app.menuOpen">☰ Menu</button><b>RRBP DocGen</b></div>
+    <div class="brand">
+      <div class="brand-logo"><img src="/api/logo" alt="RRBP" x-show="!$store.app.noLogo" @error="$store.app.noLogo=true"><span class="brand-mark" x-show="$store.app.noLogo">RRBP</span></div>
+      <div class="brand-name">RRBP DocGen</div>
+      <div class="brand-sub">Compliance document generator</div>
+    </div>
+    <ul class="nav">
+      <li><a href="#/dashboard" :class="$store.app.page==='dashboard' && 'active'"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>Dashboard</a></li>
+      <li><a href="#/generate" :class="$store.app.page==='generate' && 'active'"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M12 18v-6M9 15h6"/></svg>Generate</a></li>
+      <li><a href="#/library" :class="$store.app.page==='library' && 'active'"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5z"/><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"/></svg>Template Library</a></li>
+      <li><a href="#/studio" :class="$store.app.page==='studio' && 'active'"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>Template Studio</a></li>
+      <li><a href="#/clients" :class="$store.app.page==='clients' && 'active'"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 21h18M5 21V7l7-4 7 4v14M9 21v-5h6v5M9 10h.01M15 10h.01"/></svg>Entity Master</a></li>
+      <li><a href="#/history" :class="$store.app.page==='history' && 'active'"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>History &amp; Audit</a></li>
+      <li x-show="$store.app.isAdmin"><a href="#/settings" :class="$store.app.page==='settings' && 'active'"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>Settings &amp; Users</a></li>
+    </ul>
+    <div class="side-foot">
+      <div class="who" x-text="$store.app.user.full_name || $store.app.user.username"></div>
+      <div x-text="$store.app.user.role === 'admin' ? 'Partner / admin' : 'Staff'"></div>
+      <div style="margin-top:8px" class="row"><button class="linkish" @click="show()">Change password</button> · <button class="linkish" @click="$store.app.logout()">Sign out</button></div>
+      <div style="margin-top:10px">RRBP Advisors · <a href="https://www.rrbp.in" target="_blank" rel="noopener">www.rrbp.in</a><br>v<span x-text="$store.app.info.version"></span> · <span class="mono" x-text="$store.app.info.commit"></span>
+        <span x-show="$store.app.info.env && $store.app.info.env !== 'live'" class="badge" style="background:#F59E0B;color:#1F2333" x-text="($store.app.info.env||'').toUpperCase()"></span></div>
+    </div>
+  </aside>
+
+  <main class="main">
+
+  <!-- ============================================================ DASHBOARD -->
+  <template x-if="$store.app.page==='dashboard'">
+  <section x-data="dashboardPage()">
+    <div class="page-head"><div class="grow"><h1>Dashboard</h1><p>RRBP Advisors · www.rrbp.in — start a document, or pick up where you left off.</p></div></div>
+    <template x-if="d">
+    <div class="stack">
+      <div class="grid stats">
+        <div class="card stat"><div class="num" x-text="d.stats.generated"></div><div class="lbl">Documents generated</div></div>
+        <div class="card stat"><div class="num" x-text="d.stats.month"></div><div class="lbl">This month</div></div>
+        <div class="card stat"><div class="num" x-text="d.stats.templates"></div><div class="lbl">Approved templates</div></div>
+        <div class="card stat"><div class="num" x-text="d.stats.drafts"></div><div class="lbl">Drafts awaiting approval</div></div>
+        <div class="card stat"><div class="num" x-text="d.stats.entities"></div><div class="lbl">Clients in master</div></div>
+      </div>
+      <div class="card row">
+        <h2 style="margin:0">Quick actions</h2><span class="spacer"></span>
+        <a class="btn primary" href="#/generate">New document</a>
+        <a class="btn" href="#/studio">Turn a sample into a template</a>
+        <a class="btn" href="#/clients?new=1">Add a client</a>
+        <a class="btn" href="#/generate?pack=Board%20Meeting%20Pack">Board meeting pack</a>
+      </div>
+      <div class="grid cols-2">
+        <div class="card"><h2>Recent documents</h2>
+          <div class="tbl-wrap" style="max-height:420px">
+            <table><thead><tr><th>Document</th><th>Client</th><th>Created</th><th></th></tr></thead><tbody>
+              <template x-for="r in d.recent" :key="r.id"><tr>
+                <td x-text="r.title"></td><td x-text="r.client"></td><td class="nowrap" x-text="fmtDate(r.created)"></td>
+                <td class="nowrap"><a x-show="r.docx" :href="'/api/history/'+r.id+'/file/docx'">Word</a> <a x-show="r.pdf" :href="'/api/history/'+r.id+'/file/pdf?inline=1'" target="_blank">PDF</a></td>
+              </tr></template>
+            </tbody></table>
+            <div class="empty" x-show="!d.recent.length">No documents yet. <a href="#/generate">Generate the first one</a>.</div>
+          </div>
+        </div>
+        <div class="stack">
+          <div class="card"><h2>Upcoming meetings</h2>
+            <div class="tbl-wrap"><table><thead><tr><th>Date</th><th>Client</th><th>Meeting</th></tr></thead><tbody>
+              <template x-for="m in d.meetings" :key="m.id"><tr class="click" @click="$store.app.go('generate',{entity:m.entity_id, meeting:m.id})">
+                <td class="nowrap" x-text="fmtDate(m.date)"></td><td x-text="m.entity_name"></td><td x-text="(m.number||'')+' '+m.type"></td></tr></template>
+            </tbody></table><div class="empty" x-show="!d.meetings.length">No meetings scheduled. Add them in the Entity Master.</div></div>
+          </div>
+          <div class="card"><h2>Templates flagged for review</h2>
+            <p class="muted small" style="margin-top:-4px">Starter templates and any template hit by a law change. A partner reviews the wording and clears the flag in the Library.</p>
+            <div class="tbl-wrap" style="max-height:240px"><table><thead><tr><th>Template</th><th>Law reference</th></tr></thead><tbody>
+              <template x-for="t in d.review" :key="t.id"><tr class="click" @click="$store.app.go('library',{select:t.id})"><td><span class="flag">⚑</span> <span x-text="t.title"></span></td><td x-text="t.law_ref"></td></tr></template>
+            </tbody></table><div class="empty" x-show="!d.review.length">Nothing to review.</div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    </template>
+  </section>
+  </template>
+
+  <!-- ============================================================ GENERATE -->
+  <template x-if="$store.app.page==='generate'">
+  <section x-data="generatePage()">
+    <div class="page-head"><div class="grow"><h1>Generate</h1><p>Choose a template and a client. Green fields come from the Entity Master; red fields still need a value.</p></div></div>
+    <div class="grid cols-gen">
+      <!-- left -->
+      <div class="card stack sticky">
+        <div class="seg"><button :class="mode==='single'&&'on'" @click="setMode('single')">Single</button><button :class="mode==='batch'&&'on'" @click="setMode('batch')">One per person</button><button :class="mode==='pack'&&'on'" @click="setMode('pack')">Pack</button></div>
+        <template x-if="mode!=='pack'"><div class="stack">
+          <input type="search" x-model="tsearch" placeholder="Find template…">
+          <div class="list" style="max-height:300px">
+            <template x-for="t in filteredTemplates" :key="t.id">
+              <div class="item" :class="t.id===templateId && 'sel'" @click="templateChanged(t.id)"><div class="t" x-text="t.title"></div><div class="s" x-text="t.category+' · '+t.doc_type"></div></div>
+            </template>
+            <div class="empty" x-show="!filteredTemplates.length">No approved templates match.</div>
+          </div>
+        </div></template>
+        <template x-if="mode==='pack'"><label class="f"><span>Pack</span>
+          <select x-model.number="packId" @change="contextChanged()"><template x-for="p in packs" :key="p.id"><option :value="p.id" x-text="p.name" :selected="p.id===packId"></option></template></select>
+          <span class="muted small" x-text="titles.join(' · ')"></span></label></template>
+        <label class="f"><span>Client</span>
+          <select x-model="entityId" @change="entityChanged()"><option value="">— no client (general letter) —</option>
+            <template x-for="e in entities" :key="e.id"><option :value="e.id" x-text="e.name" :selected="e.id==entityId"></option></template></select></label>
+        <label class="f"><span>Meeting</span>
+          <select x-model="meetingId" @change="contextChanged()"><option value="">— none —</option>
+            <template x-for="m in meetings" :key="m.id"><option :value="m.id" x-text="meetingLabel(m)" :selected="m.id==meetingId"></option></template></select></label>
+        <label class="f" x-show="mode!=='batch'"><span>Signatory</span>
+          <select x-model="signatoryId" @change="contextChanged()"><option value="">— first director —</option>
+            <template x-for="p in people" :key="p.link_id"><option :value="p.link_id" x-text="p.name+' — '+p.designation"></option></template></select></label>
+        <div x-show="people.length">
+          <h3 x-text="mode==='batch' ? 'People — one document each' : 'Directors to include'"></h3>
+          <template x-if="mode==='batch'"><div class="stack" style="gap:4px"><template x-for="p in people" :key="p.link_id">
+            <label class="check"><input type="checkbox" :checked="personIds.includes(p.link_id)" @change="toggle(personIds, p.link_id); refreshPreview()"><span x-text="p.name+' ('+p.designation+')'"></span></label></template></div></template>
+          <template x-if="mode!=='batch'"><div class="stack" style="gap:4px"><template x-for="p in directors" :key="p.link_id">
+            <label class="check"><input type="checkbox" :checked="directorIds.includes(p.link_id)" @change="toggleDirector(p.link_id)"><span x-text="p.name+' ('+p.designation+')'"></span></label></template></div></template>
+        </div>
+      </div>
+      <!-- middle -->
+      <div class="card">
+        <div class="row" style="margin-bottom:10px"><h2 class="grow" style="margin:0" x-text="titles.length>2 ? titles.length+' templates' : (titles.join(' + ') || 'Details')"></h2>
+          <span class="muted small" x-text="filledCount+' of '+allFields.length+' filled'"></span></div>
+        <div class="empty" x-show="loading"><span class="spinner dark"></span></div>
+        <div class="empty" x-show="!loading && !templateIds.length">No approved template selected. Partners approve templates in the Library.</div>
+        <template x-for="g in groups" :key="g.name">
+          <div class="group"><h3 x-text="g.name"></h3>
+            <div class="form-grid">
+              <template x-for="f in g.fields" :key="f.key">
+                <div style="display:contents">
+                  <label :for="'f_'+f.key" x-text="f.label" :title="f.key"></label>
+                  <div>
+                    <template x-if="f.type==='long'"><textarea :id="'f_'+f.key" rows="2" x-model="values[f.key]" :class="fieldClass(f)" @input="edited(f.key)"></textarea></template>
+                    <template x-if="f.type==='gender'"><select :id="'f_'+f.key" x-model="values[f.key]" @change="edited(f.key)"><option value=""></option><option>M</option><option>F</option></select></template>
+                    <template x-if="f.type==='date'"><div class="date-wrap"><input type="text" :id="'f_'+f.key" x-model="values[f.key]" :class="fieldClass(f)" @input="edited(f.key)" placeholder="YYYY-MM-DD or 12/10/2026"><input type="date" title="Pick a date" @change="values[f.key]=$event.target.value; edited(f.key)"></div></template>
+                    <template x-if="f.type==='text'"><input type="text" :id="'f_'+f.key" x-model="values[f.key]" :class="fieldClass(f)" @input="edited(f.key)"></template>
+                  </div>
+                </div>
+              </template>
+            </div>
+          </div>
+        </template>
+        <p class="muted small" x-show="lists.length" x-text="'Lists used: '+lists.join(', ')+' — '+dirCount+' director(s) from the master, as ticked on the left.'"></p>
+        <label class="check small" x-show="groups.length"><input type="checkbox" x-model="saveBack"> Save changed client / meeting / signatory details back to the Entity Master</label>
+      </div>
+      <!-- right -->
+      <div class="stack gen-right sticky">
+        <div class="card">
+          <div class="row" style="margin-bottom:8px"><h2 class="grow" style="margin:0">Preview</h2><span class="spinner dark" x-show="previewBusy"></span>
+            <button @click="previewPdf()" :disabled="pdfBusy || !templateIds.length"><span class="spinner dark" x-show="pdfBusy"></span>Preview as PDF</button></div>
+          <div class="preview" x-html="previewHtml"></div>
+          <p class="muted small" x-show="templateIds.length>1" x-text="'Showing the first of '+templateIds.length+' documents in the pack.'"></p>
+        </div>
+        <div class="card stack">
+          <div><h3>Layout</h3>
+            <div class="grid" style="grid-template-columns:1fr 1fr;gap:4px">
+              <template x-for="(label, key) in $store.app.meta.layouts" :key="key"><label class="check"><input type="radio" name="layout" :value="key" x-model="options.layout"><span x-text="label"></span></label></template>
+            </div></div>
+          <div><h3>Format</h3>
+            <div class="grid" style="grid-template-columns:1fr 1fr;gap:4px">
+              <label class="check"><input type="checkbox" x-model="options.docx">Word (.docx)</label>
+              <label class="check"><input type="checkbox" x-model="options.pdf">PDF</label>
+              <label class="check"><input type="checkbox" x-model="options.pdfa">PDF/A (archival)</label>
+              <label class="check"><input type="checkbox" x-model="options.draft">DRAFT watermark</label>
+              <label class="check"><input type="checkbox" x-model="options.page_numbers">Page X of Y</label>
+            </div></div>
+          <button class="primary big" @click="generate()" :disabled="busy || !templateIds.length"><span class="spinner" x-show="busy"></span><span x-text="busy ? 'Generating…' : 'Generate'"></span></button>
+          <div class="err" x-show="error" x-text="error"></div>
+          <template x-if="result"><div class="results">
+            <template x-for="r in result.results" :key="r.id"><div class="res">
+              <span class="grow" x-text="'✓ '+r.title"></span>
+              <a class="btn" x-show="r.docx" :href="dlUrl(r.docx)">Word</a>
+              <a class="btn" x-show="r.pdf" :href="dlUrl(r.pdf, true)" target="_blank">PDF</a></div></template>
+            <div class="res" x-show="result.combined"><span class="grow">✓ Combined PDF with bookmarks</span><a class="btn" :href="dlUrl(result.combined, true)" target="_blank">PDF</a></div>
+            <div class="row" style="margin-top:8px" x-show="result.results.length>1 || result.combined"><button @click="downloadAll()">Download all (.zip)</button></div>
+            <div class="warn" style="margin-top:8px" x-show="warnings.length"><template x-for="w in warnings"><div x-text="w"></div></template></div>
+          </div></template>
+        </div>
+      </div>
+    </div>
+    <!-- pdf preview modal -->
+    <div class="backdrop" x-show="pdfUrl" x-cloak @click.self="closePdf()" @keydown.escape.window="closePdf()">
+      <div class="modal wide"><div class="modal-head"><h2>Preview (not saved, marked PREVIEW)</h2><button class="x" @click="closePdf()">×</button></div>
+        <iframe :src="pdfUrl" style="width:100%;height:75vh;border:0;display:block"></iframe></div>
+    </div>
+  </section>
+  </template>
+
+  <!-- ============================================================ LIBRARY -->
+  <template x-if="$store.app.page==='library'">
+  <section x-data="libraryPage()">
+    <div class="page-head"><div class="grow"><h1>Template Library</h1><p>Every approved template appears in Generate. Templates are ordinary Word files — download one to edit wording, then upload it as a new version.</p></div></div>
+    <div class="row" style="margin-bottom:12px">
+      <input type="search" class="grow" style="max-width:520px" x-model="search" @input="reload()" placeholder="Search title, tags, law reference or text… (e.g. borrowing 180)">
+      <select x-model="status" @change="load()" style="width:150px"><option value="">All statuses</option><option>Approved</option><option>Draft</option><option>Retired</option></select>
+      <span class="spacer"></span>
+      <a class="btn primary" href="#/studio">+ New from sample</a>
+      <button @click="showImport()">Import ready template</button>
+    </div>
+    <div class="grid cols-lib">
+      <div class="list">
+        <div class="item" :class="category==='' && 'sel'" @click="category=''; load()"><span class="t">All templates</span> <span class="muted" x-text="'('+total+')'"></span></div>
+        <template x-for="c in categories" :key="c.name"><div class="item" :class="category===c.name && 'sel'" @click="category=c.name; load()"><span x-text="c.name"></span> <span class="muted small" x-text="'('+c.count+')'"></span></div></template>
+      </div>
+      <div class="tbl-wrap" style="max-height:72vh">
+        <table><thead><tr><th>Template</th><th>Category</th><th>Status</th><th>Ver.</th></tr></thead><tbody>
+          <template x-for="t in templates" :key="t.id"><tr class="click" :class="sel===t.id && 'sel'" @click="open(t.id)">
+            <td><div><span class="flag" x-show="t.law_review" title="Flagged for review">⚑ </span><b x-text="t.title"></b></div>
+              <div class="muted small" x-text="t.doc_type + (t.law_ref ? ' · ' + t.law_ref : '')"></div></td>
+            <td class="small" x-text="t.category"></td>
+            <td><span class="badge" :class="t.status" x-text="t.status"></span></td><td x-text="'v'+t.current_version"></td></tr></template>
+        </tbody></table>
+        <div class="empty" x-show="!templates.length">No templates match.</div>
+      </div>
+      <div class="card lib-detail stack">
+        <div class="empty" x-show="!detail">Select a template.</div>
+        <template x-if="detail"><div class="stack">
+          <div><h2 style="margin-bottom:2px" x-text="detail.template.title"></h2>
+            <div class="muted small"><span x-text="detail.template.category+' · '+detail.template.doc_type"></span> · <span class="badge" :class="detail.template.status" x-text="detail.template.status"></span></div>
+            <div class="muted small" x-text="'Law: '+(detail.template.law_ref||'—')+' · Applies to: '+(detail.template.applies_to||'—')"></div>
+            <div class="flag small" x-show="detail.template.law_review">⚑ Flagged for review</div></div>
+          <div class="btns fill"><button class="primary" @click="use()">Use ▶</button><a class="btn" :href="'/api/templates/'+sel+'/download'" title="Download the Word template to edit it">Download</a><button @click="showVersion()" title="Upload an edited copy as the next version">New version</button></div>
+          <div class="btns fill" x-show="$store.app.isAdmin"><button class="success" @click="setStatus('Approved')">Approve</button><button @click="setStatus('Draft')">Mark draft</button><button @click="setStatus('Retired')">Retire</button></div>
+          <div class="btns fill"><button @click="showEdit()" title="Title, category, law reference, default layout">Edit</button><button x-show="$store.app.isAdmin" @click="clearFlag()">Clear flag</button><button @click="duplicate()">Duplicate</button><button class="danger" x-show="$store.app.isAdmin" @click="remove()">Delete</button></div>
+          <div class="err small" x-show="detail.problems.length"><template x-for="p in detail.problems"><div x-text="p"></div></template></div>
+          <div><h3>Variables used</h3>
+            <div class="tbl-wrap" style="max-height:200px"><table><tbody><template x-for="v in detail.variables" :key="v.key"><tr><td class="mono" x-text="v.key+(v.filters.length?' | '+v.filters.join(', '):'')"></td><td class="muted small" x-text="v.label"></td></tr></template></tbody></table></div></div>
+          <div><h3>Versions</h3>
+            <div class="tbl-wrap" style="max-height:170px"><table><thead><tr><th>Ver.</th><th>Saved</th><th>Approved by</th><th>Notes</th></tr></thead><tbody>
+              <template x-for="v in detail.versions" :key="v.version_no"><tr><td><a :href="'/api/templates/'+sel+'/download?version='+v.version_no" x-text="'v'+v.version_no"></a></td><td class="nowrap small" x-text="fmtDate(v.created_at)"></td><td class="small" x-text="v.approved_by||''"></td><td class="small" x-text="v.notes||''"></td></tr></template></tbody></table></div></div>
+          <details><summary class="small">Show template text</summary><div class="doc-view" style="max-height:300px;font-size:12.5px" x-text="detail.text"></div></details>
+          <button x-show="$store.app.isAdmin" @click="flagLaw()">Flag templates after a law change…</button>
+        </div></template>
+      </div>
+    </div>
+    <!-- modals -->
+    <div class="backdrop" x-show="modal" x-cloak @keydown.escape.window="modal=null">
+      <div class="modal">
+        <div class="modal-head"><h2 x-text="{edit:'Template details', version:'Upload a new version', import:'Import a ready template'}[modal]"></h2><button class="x" @click="modal=null">×</button></div>
+        <div class="modal-body stack">
+          <template x-if="modal==='version'"><div class="stack">
+            <p class="muted">Download the current .docx, edit it in Word, then upload it here. The new version is Draft until a partner approves it. All earlier versions are kept.</p>
+            <input type="file" accept=".docx" @change="file=$event.target.files[0]">
+            <label class="f"><span>What changed?</span><input type="text" x-model="form.notes" placeholder="e.g. Updated for amended Rule 8"></label></div></template>
+          <template x-if="modal==='import'"><div class="stack">
+            <p class="muted">For a .docx that already contains <span class="mono">{{ variables }}</span>. It is imported as Draft.</p>
+            <input type="file" accept=".docx" @change="file=$event.target.files[0]"></div></template>
+          <template x-if="modal==='edit' || modal==='import'"><div class="form-grid">
+            <label>Title *</label><input type="text" x-model="form.title">
+            <label>Category</label><input type="text" x-model="form.category" list="dl-cats">
+            <label>Document type</label><input type="text" x-model="form.doc_type" list="dl-types">
+            <label>Tags</label><input type="text" x-model="form.tags" placeholder="words that help search">
+            <label>Law reference</label><input type="text" x-model="form.law_ref" placeholder="e.g. Companies Act 2013 s.179(3)">
+            <label>Applies to</label><input type="text" x-model="form.applies_to">
+            <template x-if="modal==='edit'"><label>File name pattern</label></template>
+            <template x-if="modal==='edit'"><input type="text" x-model="form.filename_pattern" placeholder="{{ doc.date | iso }}_{{ entity.short_name or entity.name }}_Title"></template>
+            <template x-if="modal==='edit'"><label>Default layout</label></template>
+            <template x-if="modal==='edit'"><select x-model="form.default_layout"><template x-for="(l,k) in $store.app.meta.layouts" :key="k"><option :value="k" x-text="l" :selected="k===form.default_layout"></option></template></select></template>
+          </div></template>
+          <datalist id="dl-cats"><template x-for="c in $store.app.meta.categories"><option :value="c"></option></template></datalist>
+          <datalist id="dl-types"><template x-for="c in $store.app.meta.doc_types"><option :value="c"></option></template></datalist>
+        </div>
+        <div class="modal-foot"><button @click="modal=null">Cancel</button>
+          <button class="primary" :disabled="busy" @click="modal==='edit' ? saveEdit() : (modal==='version' ? saveVersion() : saveImport())"><span class="spinner" x-show="busy"></span>Save</button></div>
+      </div>
+    </div>
+  </section>
+  </template>
+
+  <!-- ============================================================ STUDIO -->
+  <template x-if="$store.app.page==='studio'">
+  <section x-data="studioPage()">
+    <div class="page-head"><div class="grow"><h1>Template Studio</h1><p>Upload a filled-in sample (Word or text PDF). The app finds the details that change between clients; you confirm them, and it saves a reusable template.</p></div>
+      <button x-show="session" @click="ai()" :disabled="aiBusy"><span class="spinner dark" x-show="aiBusy"></span>AI assist</button></div>
+    <template x-if="!session">
+      <div class="dropzone" :class="over && 'over'" @dragover.prevent="over=true" @dragleave="over=false" @drop.prevent="drop($event)">
+        <p style="font-size:16px;margin-top:0"><b>Drop a sample document here</b></p>
+        <p>.docx works best · .doc, .rtf, .odt and text PDFs are converted · scanned PDFs cannot be read</p>
+        <div class="row" style="justify-content:center">
+          <label class="btn primary"><input type="file" hidden accept=".docx,.doc,.rtf,.odt,.pdf" @change="analyze($event.target.files[0])">Choose file…</label>
+          <button @click="analyze()">Try the included sample</button></div>
+        <div style="margin-top:12px" x-show="busy"><span class="spinner dark"></span> Reading the document…</div>
+      </div>
+    </template>
+    <template x-if="session">
+    <div class="stack">
+      <div class="ok" x-show="saved"><b>Saved.</b> <span x-text="'Template saved as '+(saved||{}).status+' with '+(saved||{}).replacements+' replacements.'"></span>
+        <template x-if="saved && saved.missing.length"><span x-text="' Could not place: '+saved.missing.join(', ')+' — add these in Word as {{ variable }}.'"></span></template>
+        <a :href="'#/library?select='+(saved||{}).id">Open in the Library →</a></div>
+      <div class="warn" x-show="fromPdf">This PDF was converted to a simple Word layout. Check formatting in Word after saving, or upload the original Word file for best results.</div>
+      <div class="grid cols-studio">
+        <div class="card">
+          <div class="row" style="margin-bottom:8px"><h2 class="grow" style="margin:0" x-text="name"></h2>
+            <div class="seg"><button :class="view==='sample'&&'on'" @click="view='sample'">Highlighted sample</button><button :class="view==='preview'&&'on'" @click="view='preview'">Template preview</button></div></div>
+          <div class="legend small" style="margin-bottom:8px"><span style="background:var(--blue-l)">identifier</span><span style="background:#DDF0D0">context</span><span style="background:var(--violet-l)">linked</span><span style="background:#FFE8B3">AI</span><span style="background:#FFD6D6">added by you</span></div>
+          <div class="doc-view" x-html="html"></div>
+          <div class="row" style="margin-top:8px"><button @click="addSelection()">Make selected text a variable</button><span class="muted small">Select words in the sample above, then click.</span>
+            <span class="spacer"></span><button @click="session=null; saved=null">Open another sample</button></div>
+        </div>
+        <div class="card">
+          <div class="row" style="margin-bottom:6px"><h2 class="grow" style="margin:0">Proposed variables <span class="muted small" x-text="'('+acceptedCount+' of '+cands.length+' ticked)'"></span></h2>
+            <button @click="setAll(false)">Untick all</button><button @click="setAll(true)">Tick all</button><button class="primary" @click="showSave()">Save as template</button></div>
+          <p class="muted small" style="margin-top:0">Untick boilerplate. Link a value to the master with <span class="mono">entity.*</span>, <span class="mono">meeting.*</span> or <span class="mono">signatory.*</span> — those fill automatically. <span class="mono">custom.*</span> values are typed at generation time.</p>
+          <div class="tbl-wrap" style="max-height:62vh">
+            <table class="cand-table"><thead><tr><th>Use</th><th>Found text</th><th>Variable</th><th>Format</th><th title="Times found">#</th><th>Found by</th></tr></thead><tbody>
+              <template x-for="(c, i) in cands" :key="i"><tr>
+                <td><input type="checkbox" x-model="c.accepted"></td>
+                <td class="txt" :title="c.text+'\n'+c.reason" x-text="c.text"></td>
+                <td style="min-width:170px"><input type="text" class="mono" x-model.lazy="c.key" list="dl-keys"></td>
+                <td style="min-width:100px"><input type="text" class="mono" x-model.lazy="c.filter" list="dl-filters"></td>
+                <td class="muted" x-text="c.count"></td>
+                <td><span class="src" :class="c.source" :title="c.reason" x-text="{pattern:'identifier',context:'context',link:'linked',ai:'AI',manual:'you'}[c.source]||c.source"></span></td>
+              </tr></template></tbody></table>
+          </div>
+          <datalist id="dl-keys"><template x-for="k in keys"><option :value="k"></option></template></datalist>
+          <datalist id="dl-filters"><template x-for="f in $store.app.meta.studio_filters"><option :value="f"></option></template></datalist>
+        </div>
+      </div>
+    </div>
+    </template>
+    <div class="backdrop" x-show="modal" x-cloak @keydown.escape.window="modal=false">
+      <div class="modal"><div class="modal-head"><h2>Save as template</h2><button class="x" @click="modal=false">×</button></div>
+        <div class="modal-body"><div class="form-grid">
+          <label>Title *</label><input type="text" x-model="meta.title">
+          <label>Category</label><input type="text" x-model="meta.category" list="dl-cats2">
+          <label>Document type</label><input type="text" x-model="meta.doc_type" list="dl-types2">
+          <label>Tags</label><input type="text" x-model="meta.tags" placeholder="words that help search">
+          <label>Law reference</label><input type="text" x-model="meta.law_ref" placeholder="e.g. Companies Act 2013 s.179(3)(d)">
+          <label>Applies to</label><input type="text" x-model="meta.applies_to">
+          <span></span><label class="check" x-show="$store.app.isAdmin"><input type="checkbox" x-model="meta.approve"> Approve immediately</label>
+        </div>
+        <p class="muted small" x-show="!$store.app.isAdmin">It is saved as Draft; a partner approves it before it can be used.</p>
+        <datalist id="dl-cats2"><template x-for="c in $store.app.meta.categories"><option :value="c"></option></template></datalist>
+        <datalist id="dl-types2"><template x-for="c in $store.app.meta.doc_types"><option :value="c"></option></template></datalist></div>
+        <div class="modal-foot"><button @click="modal=false">Cancel</button><button class="primary" :disabled="busy" @click="save()"><span class="spinner" x-show="busy"></span>Save template</button></div></div>
+    </div>
+  </section>
+  </template>
+
+  <!-- ============================================================ CLIENTS -->
+  <template x-if="$store.app.page==='clients'">
+  <section x-data="clientsPage()">
+    <div class="page-head"><div class="grow"><h1>Entity Master</h1><p>Enter each client once. Every template fills itself from here.</p></div></div>
+    <div class="grid cols-clients">
+      <div class="card stack sticky">
+        <input type="search" x-model="search" @input="reload()" placeholder="Search name or CIN…">
+        <div class="list" style="max-height:62vh">
+          <template x-for="e in entities" :key="e.id"><div class="item" :class="sel===e.id && 'sel'" @click="open(e.id)"><div class="t" x-text="e.name"></div><div class="s mono" x-text="e.cin || e.llpin || e.type || ''"></div></div></template>
+          <div class="empty" x-show="!entities.length">No clients yet.</div>
+        </div>
+        <button class="primary" @click="newClient()">+ New client</button>
+      </div>
+      <div class="card">
+        <div class="empty" x-show="!sel">Select a client or add a new one.</div>
+        <template x-if="sel">
+        <div>
+          <div class="row" style="margin-bottom:8px"><h2 class="grow" style="margin:0" x-text="sel==='new' ? 'New client' : form.name"></h2>
+            <a class="btn" x-show="sel!=='new'" :href="'#/generate?entity='+sel">New document for this client</a></div>
+          <div class="tabs">
+            <button :class="tab==='details'&&'on'" @click="tab='details'">Details</button>
+            <template x-if="sel!=='new'"><div style="display:contents">
+              <button :class="tab==='people'&&'on'" @click="tab='people'" x-text="'People & roles ('+(d?.people||[]).length+')'"></button>
+              <button :class="tab==='meetings'&&'on'" @click="tab='meetings'" x-text="'Meetings ('+(d?.meetings||[]).length+')'"></button>
+              <button :class="tab==='letterhead'&&'on'" @click="tab='letterhead'">Letterhead</button>
+              <button :class="tab==='docs'&&'on'" @click="tab='docs'" x-text="'Documents ('+(d?.documents||[]).length+')'"></button>
+            </div></template>
+          </div>
+          <!-- details -->
+          <div x-show="tab==='details'">
+            <div class="form-grid">
+              <template x-for="[k, lbl] in $store.app.meta.entity_fields" :key="k"><div style="display:contents">
+                <label :for="'e_'+k" x-text="lbl"></label>
+                <div>
+                  <template x-if="k==='type'"><select :id="'e_'+k" x-model="form.type"><template x-for="t in $store.app.meta.entity_types"><option :value="t" x-text="t" :selected="t===form.type"></option></template></select></template>
+                  <template x-if="k!=='type' && isLong(k)"><textarea :id="'e_'+k" rows="2" x-model="form[k]"></textarea></template>
+                  <template x-if="k!=='type' && !isLong(k) && isDate(k)"><div class="date-wrap"><input type="text" :id="'e_'+k" x-model="form[k]" placeholder="YYYY-MM-DD"><input type="date" @change="form[k]=$event.target.value"></div></template>
+                  <template x-if="k!=='type' && !isLong(k) && !isDate(k)"><input type="text" :id="'e_'+k" x-model="form[k]" :class="['cin','pan','tan','gstin','llpin'].includes(k) && 'mono'" @input="['cin','pan','tan','gstin','llpin'].includes(k) && (form[k]=form[k].toUpperCase())"></template>
+                </div></div></template>
+            </div>
+            <div class="row" style="margin-top:12px"><button class="danger" x-show="sel!=='new' && $store.app.isAdmin" @click="remove()">Delete client</button><span class="spacer"></span>
+              <button class="primary" :disabled="busy" @click="save()"><span class="spinner" x-show="busy"></span>Save details</button></div>
+          </div>
+          <!-- people -->
+          <template x-if="tab==='people' && d"><div class="stack">
+            <div class="row"><label class="check small"><input type="checkbox" x-model="showCeased"> Include ceased</label><span class="spacer"></span><button class="primary" @click="showPerson()">+ Add person</button></div>
+            <div class="tbl-wrap"><table><thead><tr><th>Name</th><th>Role</th><th>Designation</th><th>DIN / DPIN</th><th>PAN</th><th>Appointed</th><th>Ceased</th><th></th></tr></thead><tbody>
+              <template x-for="p in people" :key="p.link_id"><tr>
+                <td x-text="p.name"></td><td x-text="p.role"></td><td x-text="p.designation"></td><td class="mono" x-text="p.din"></td><td class="mono" x-text="p.pan"></td>
+                <td class="nowrap" x-text="fmtDate(p.appointment_date)"></td><td class="nowrap" x-text="fmtDate(p.cessation_date)"></td>
+                <td class="nowrap"><button @click="showPerson(p)">Edit</button> <button class="danger" @click="removePerson(p)">Remove</button></td></tr></template>
+            </tbody></table><div class="empty" x-show="!people.length">No people yet. Add directors, the CS, partners or signatories.</div></div>
+          </div></template>
+          <!-- meetings -->
+          <template x-if="tab==='meetings' && d"><div class="stack">
+            <div class="row"><span class="spacer"></span><button class="primary" @click="showMeeting()">+ Add meeting</button></div>
+            <div class="tbl-wrap"><table><thead><tr><th>Date</th><th>Type</th><th>No.</th><th>Time</th><th>Venue</th><th>Mode</th><th></th></tr></thead><tbody>
+              <template x-for="m in d.meetings" :key="m.id"><tr>
+                <td class="nowrap" x-text="fmtDate(m.date)"></td><td x-text="m.type"></td><td x-text="m.number"></td><td x-text="m.time"></td><td x-text="m.venue"></td><td x-text="m.mode"></td>
+                <td class="nowrap"><a class="btn" :href="'#/generate?entity='+sel+'&meeting='+m.id">Generate</a> <button @click="showMeeting(m)">Edit</button> <button class="danger" @click="removeMeeting(m)">Delete</button></td></tr></template>
+            </tbody></table><div class="empty" x-show="!d.meetings.length">No meetings yet.</div></div>
+          </div></template>
+          <!-- letterhead -->
+          <template x-if="tab==='letterhead' && d"><div class="stack" style="max-width:640px">
+            <p class="muted">Used when you generate with "Client letterhead". If none is set, the generic letterhead fills itself with this client's name, CIN and registered office.</p>
+            <select x-model="lhChoice"><option value="">Generic client letterhead (auto-filled)</option>
+              <template x-for="l in d.letterheads" :key="l.id"><option :value="l.id" x-text="l.name" :selected="l.id==lhChoice"></option></template></select>
+            <div class="row"><label class="btn"><input type="file" hidden accept=".docx" @change="uploadLh($event)">Upload this client's letterhead (.docx)…</label>
+              <a class="btn" x-show="lhChoice" :href="'/api/letterheads/'+lhChoice+'/download'">Download selected</a><span class="spacer"></span>
+              <button class="primary" @click="saveLh()">Save choice</button></div>
+            <p class="muted small">Only the header and footer of the uploaded Word file are used; its body text is ignored.</p>
+          </div></template>
+          <!-- documents -->
+          <template x-if="tab==='docs' && d"><div class="tbl-wrap" style="max-height:60vh"><table><thead><tr><th>Document</th><th>Created</th><th>By</th><th>Layout</th><th></th></tr></thead><tbody>
+            <template x-for="g in d.documents" :key="g.id"><tr><td x-text="g.title"></td><td class="nowrap" x-text="fmtDate(g.created)"></td><td x-text="g.user"></td><td x-text="g.layout"></td>
+              <td class="nowrap"><a x-show="g.docx" :href="'/api/history/'+g.id+'/file/docx'">Word</a> <a x-show="g.pdf" :href="'/api/history/'+g.id+'/file/pdf?inline=1'" target="_blank">PDF</a></td></tr></template>
+          </tbody></table><div class="empty" x-show="!d.documents.length">No documents generated for this client yet.</div></div></template>
+        </div>
+        </template>
+      </div>
+    </div>
+    <!-- person modal -->
+    <div class="backdrop" x-show="modal==='person'" x-cloak @keydown.escape.window="modal=null">
+      <div class="modal"><div class="modal-head"><h2>Person and role</h2><button class="x" @click="modal=null">×</button></div>
+        <template x-if="modal==='person'"><div class="modal-body"><div class="form-grid">
+          <label>Existing person</label><select x-model="pform.existing" @change="pickPerson()"><option value="">— new person —</option>
+            <template x-for="p in persons" :key="p.id"><option :value="p.id" x-text="p.name+(p.din?' (DIN '+p.din+')':'')" :selected="p.id==pform.existing"></option></template></select>
+          <template x-for="[k, lbl] in $store.app.meta.person_fields" :key="k"><div style="display:contents"><label x-text="lbl"></label>
+            <div><template x-if="k==='gender'"><select x-model="pform.person.gender"><option value=""></option><option value="M" :selected="pform.person.gender==='M'">M</option><option value="F" :selected="pform.person.gender==='F'">F</option><option>Other</option></select></template>
+              <template x-if="k!=='gender' && isLong(k)"><textarea rows="2" x-model="pform.person[k]"></textarea></template>
+              <template x-if="k!=='gender' && !isLong(k)"><input type="text" x-model="pform.person[k]" :placeholder="isDate(k)?'YYYY-MM-DD':''"></template></div></div></template>
+          <label>Role in this entity</label><input type="text" x-model="pform.link.role" list="dl-roles">
+          <label>Designation</label><input type="text" x-model="pform.link.designation" placeholder="as printed under the signature">
+          <label>Date of appointment</label><input type="text" x-model="pform.link.appointment_date" placeholder="YYYY-MM-DD">
+          <label>Date of cessation</label><input type="text" x-model="pform.link.cessation_date" placeholder="YYYY-MM-DD">
+          <label>Shareholding</label><input type="text" x-model="pform.link.shareholding">
+        </div><datalist id="dl-roles"><template x-for="r in $store.app.meta.roles"><option :value="r"></option></template></datalist></div></template>
+        <div class="modal-foot"><button @click="modal=null">Cancel</button><button class="primary" :disabled="busy" @click="savePerson()">Save</button></div></div>
+    </div>
+    <!-- meeting modal -->
+    <div class="backdrop" x-show="modal==='meeting'" x-cloak @keydown.escape.window="modal=null">
+      <div class="modal"><div class="modal-head"><h2>Meeting</h2><button class="x" @click="modal=null">×</button></div>
+        <template x-if="modal==='meeting'"><div class="modal-body"><div class="form-grid">
+          <label>Meeting type</label><input type="text" x-model="mform.type" list="dl-mtypes">
+          <label>Meeting no.</label><input type="text" x-model="mform.number" placeholder="e.g. 3rd, or 3rd/2026-27">
+          <label>Date</label><div class="date-wrap"><input type="text" x-model="mform.date" placeholder="YYYY-MM-DD"><input type="date" @change="mform.date=$event.target.value"></div>
+          <label>Time</label><input type="text" x-model="mform.time" placeholder="e.g. 11:00 A.M.">
+          <label>Venue</label><input type="text" x-model="mform.venue">
+          <label>Mode</label><input type="text" x-model="mform.mode" list="dl-modes">
+          <label>Chairperson</label><input type="text" x-model="mform.chairperson">
+        </div>
+        <datalist id="dl-mtypes"><template x-for="t in $store.app.meta.meeting_types"><option :value="t"></option></template></datalist>
+        <datalist id="dl-modes"><option value="In person"></option><option value="Through video conferencing"></option><option value="Hybrid (in person and VC)"></option></datalist></div></template>
+        <div class="modal-foot"><button @click="modal=null">Cancel</button><button class="primary" :disabled="busy" @click="saveMeeting()">Save</button></div></div>
+    </div>
+  </section>
+  </template>
+
+  <!-- ============================================================ HISTORY -->
+  <template x-if="$store.app.page==='history'">
+  <section x-data="historyPage()">
+    <div class="page-head"><div class="grow"><h1>History &amp; Audit</h1><p>Every document generated, with the template version, data and person who produced it.</p></div></div>
+    <div class="tabs"><button :class="tab==='docs'&&'on'" @click="tab='docs'">Generated documents</button><button :class="tab==='audit'&&'on'" @click="showAudit()">Audit log</button></div>
+    <div x-show="tab==='docs'" class="stack">
+      <input type="search" style="max-width:420px" x-model="search" @input="reload()" placeholder="Search document or client…">
+      <div class="tbl-wrap" style="max-height:72vh"><table><thead><tr><th>#</th><th>Created</th><th>Document</th><th>Client</th><th>Ver.</th><th>Layout</th><th>By</th><th></th></tr></thead><tbody>
+        <template x-for="r in rows" :key="r.id"><tr>
+          <td class="muted" x-text="r.id"></td><td class="nowrap" x-text="fmtDate(r.created)"></td><td x-text="r.title"></td><td x-text="r.client"></td><td x-text="'v'+r.version"></td><td x-text="r.layout"></td><td x-text="r.user"></td>
+          <td class="nowrap"><a class="btn" x-show="r.docx" :href="'/api/history/'+r.id+'/file/docx'">Word</a> <a class="btn" x-show="r.pdf" :href="'/api/history/'+r.id+'/file/pdf?inline=1'" target="_blank">PDF</a>
+            <button @click="verify(r)" title="Checks the file's SHA-256 fingerprint against the one stored at generation">Verify</button> <button @click="regen(r)">Regenerate</button></td></tr></template>
+      </tbody></table><div class="empty" x-show="!rows.length && !loading">No documents yet.</div></div>
+    </div>
+    <div x-show="tab==='audit'" class="tbl-wrap" style="max-height:76vh"><table><thead><tr><th>When</th><th>User</th><th>Action</th><th>Detail</th></tr></thead><tbody>
+      <template x-for="a in audit" :key="a.id"><tr><td class="nowrap" x-text="fmtDate(a.ts)"></td><td x-text="a.user"></td><td class="mono" x-text="a.action"></td><td class="small" x-text="a.detail"></td></tr></template>
+    </tbody></table></div>
+  </section>
+  </template>
+
+  <!-- ============================================================ SETTINGS -->
+  <template x-if="$store.app.page==='settings'">
+  <section x-data="settingsPage()">
+    <div class="page-head"><div class="grow"><h1>Settings &amp; Users</h1><p>Only partners / admins can see this page.</p></div><button class="primary" x-show="s" @click="save()" :disabled="busy">Save settings</button></div>
+    <div class="empty" x-show="!$store.app.isAdmin">Only a partner / admin can change settings.</div>
+    <template x-if="s"><div class="stack">
+      <div class="card"><h2>Users</h2>
+        <div class="tbl-wrap"><table><thead><tr><th>Username</th><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th>Last sign-in</th><th></th></tr></thead><tbody>
+          <template x-for="u in users" :key="u.id"><tr><td class="mono" x-text="u.username"></td><td x-text="u.full_name"></td><td x-text="u.email"></td>
+            <td><span class="badge" :class="u.role" x-text="roles[u.role]"></span></td><td x-text="u.active ? 'Active' : 'Disabled'"></td><td class="nowrap" x-text="fmtDate(u.last_login)"></td>
+            <td><button @click="showUser(u)">Edit</button></td></tr></template></tbody></table></div>
+        <div class="row" style="margin-top:8px"><button class="primary" @click="showUser()">+ Add user</button><span class="muted small">Partners approve templates, manage users, settings and backups. Staff generate documents, maintain clients and draft templates.</span></div>
+      </div>
+      <div class="grid" style="grid-template-columns:1fr 1fr">
+        <div class="card"><h2>Documents</h2><div class="form-grid">
+          <label>Save documents in (on the server)</label><input type="text" class="mono" x-model="s.output_dir">
+          <label>Default place</label><input type="text" x-model="s.default_place" placeholder="Ahmedabad">
+          <span></span><span class="muted small">Files are filed as &lt;folder&gt;/&lt;Client&gt;/FY 2026-27/&lt;Category&gt;/</span></div></div>
+        <div class="card"><h2>PDF</h2><div class="form-grid">
+          <label>Conversion engine</label><select x-model="s.pdf_engine"><option value="auto">auto</option><option value="word">word</option><option value="libreoffice">libreoffice</option></select>
+          <label>Detected on server</label><span class="small" x-text="'Microsoft Word: '+(s.pdf.word?'yes':'no')+' · LibreOffice: '+(s.pdf.libreoffice?'yes':'no')"></span>
+          <label>Pre-printed paper: top space (in)</label><input type="number" step="0.1" x-model="s.preprinted_top" placeholder="1.9">
+          <label>Pre-printed paper: bottom space (in)</label><input type="number" step="0.1" x-model="s.preprinted_bottom" placeholder="1.2">
+          <label>Warn if PDF larger than (MB, 0 = off)</label><input type="number" step="0.5" x-model="s.pdf_size_limit_mb"></div></div>
+      </div>
+      <div class="card"><h2>Branding and letterheads</h2>
+        <div class="row" style="margin-bottom:10px">
+          <div class="brand-logo" style="border:1px solid var(--line)"><img :src="'/api/logo?v='+logoV" alt="RRBP" style="height:44px" x-show="!$store.app.noLogo" @error="$store.app.noLogo=true" @load="$store.app.noLogo=false"><span class="brand-mark" x-show="$store.app.noLogo">RRBP</span></div>
+          <span class="muted small grow">RRBP logo used in the app and on the RRBP Advisors letterhead (with the offices and www.rrbp.in footer).</span>
+          <label class="btn"><input type="file" hidden accept=".png,.jpg,.jpeg" @change="upload('/api/settings/logo', $event)">Change logo…</label>
+          <button @click="rebuildLh()">Rebuild RRBP letterhead</button></div>
+        <div class="tbl-wrap"><table><thead><tr><th>Letterhead</th><th>Client</th><th>Default</th><th></th></tr></thead><tbody>
+          <template x-for="l in letterheads" :key="l.id"><tr><td x-text="l.name"></td><td x-text="l.entity_name || '(firm / general)'"></td><td x-text="l.is_default ? '✓' : ''"></td>
+            <td class="nowrap"><a class="btn" :href="'/api/letterheads/'+l.id+'/download'">Download</a> <button x-show="!l.entity_id" @click="defaultLh(l)">Make default</button> <button class="danger" @click="deleteLh(l)">Delete</button></td></tr></template></tbody></table></div>
+        <div class="row" style="margin-top:8px"><input type="text" style="max-width:260px" x-model="lhName" placeholder="Name for a new letterhead"><label class="btn"><input type="file" hidden accept=".docx" @change="upload('/api/letterheads', $event, {name: lhName})">Add firm / general letterhead (.docx)…</label></div>
+      </div>
+      <div class="card"><h2>Document packs</h2><p class="muted small" style="margin-top:-4px">A pack generates several templates at once from the same data, plus one combined PDF.</p>
+        <div class="tbl-wrap"><table><thead><tr><th>Pack</th><th>Templates</th><th></th></tr></thead><tbody>
+          <template x-for="p in packs" :key="p.id"><tr><td x-text="p.name"></td><td class="small" x-text="packNames(p)"></td><td class="nowrap"><button @click="showPack(p)">Edit</button> <button class="danger" @click="deletePack(p)">Delete</button></td></tr></template></tbody></table></div>
+        <div class="row" style="margin-top:8px"><button @click="showPack()">+ New pack</button></div></div>
+      <div class="grid" style="grid-template-columns:1fr 1fr">
+        <div class="card"><h2>AI assist (optional)</h2>
+          <label class="check"><input type="checkbox" :checked="s.ai_enabled==='1'" @change="s.ai_enabled = $event.target.checked ? '1' : '0'"> Allow Template Studio to ask Claude for extra variables</label>
+          <div class="form-grid" style="margin-top:8px">
+            <label>Anthropic API key</label><input type="password" x-model="s.ai_key" :placeholder="s.ai_key_set ? '•••••• saved — type to replace' : 'sk-ant-…'" autocomplete="off">
+            <label>Model</label><input type="text" class="mono" x-model="s.ai_model" placeholder="claude-sonnet-5-5"></div>
+          <p class="muted small">Only the sample's text is sent, with CIN, PAN, DIN, names, addresses, emails and phone numbers masked first. Each request is recorded in the audit log. Client master data is never sent.</p></div>
+        <div class="card"><h2>Backup</h2><div class="form-grid">
+          <label>Backup folder (on the server)</label><input type="text" class="mono" x-model="s.backup_dir">
+          <span></span><label class="check"><input type="checkbox" :checked="s.auto_backup!=='0'" @change="s.auto_backup = $event.target.checked ? '1' : '0'"> Back up automatically once a day</label>
+          <label>Last backup</label><span class="small" x-text="fmtDate(s.last_backup)"></span></div>
+          <div class="btns" style="margin-top:10px"><button @click="backup()" :disabled="busy">Back up now (on server)</button><a class="btn" href="/api/backup/download">Download a backup</a>
+            <label class="btn danger"><input type="file" hidden accept=".zip" @change="restore($event)">Restore from backup…</label></div>
+          <p class="muted small">Keeps 30 daily and 12 monthly backups. Includes clients, templates, letterheads, logo, history and user accounts. Data folder: <span class="mono" x-text="s.data_dir"></span></p></div>
+      </div>
+    </div></template>
+    <!-- user modal -->
+    <div class="backdrop" x-show="modal==='user'" x-cloak @keydown.escape.window="modal=null">
+      <div class="modal"><div class="modal-head"><h2 x-text="uform.id ? 'Edit user' : 'Add user'"></h2><button class="x" @click="modal=null">×</button></div>
+        <div class="modal-body"><div class="form-grid">
+          <label>Username</label><input type="text" x-model="uform.username" :disabled="!!uform.id" autocomplete="off">
+          <label>Full name</label><input type="text" x-model="uform.full_name">
+          <label>Email</label><input type="email" x-model="uform.email">
+          <label>Role</label><select x-model="uform.role"><option value="staff" :selected="uform.role==='staff'">Staff</option><option value="admin" :selected="uform.role==='admin'">Partner / admin</option></select>
+          <template x-if="uform.id"><span></span></template><template x-if="uform.id"><label class="check"><input type="checkbox" x-model="uform.active"> Account active</label></template>
+          <label x-text="uform.id ? 'Reset password' : 'Password'"></label><input type="password" x-model="uform.password" autocomplete="new-password" :placeholder="uform.id ? 'leave blank to keep' : 'at least 10 characters'">
+        </div><p class="muted small">Passwords need at least 10 characters with upper- and lower-case letters and a number. Share it with the user privately; they can change it after signing in.</p></div>
+        <div class="modal-foot"><button @click="modal=null">Cancel</button><button class="primary" :disabled="busy" @click="saveUser()">Save</button></div></div>
+    </div>
+    <!-- pack modal -->
+    <div class="backdrop" x-show="modal==='pack'" x-cloak @keydown.escape.window="modal=null">
+      <div class="modal"><div class="modal-head"><h2>Document pack</h2><button class="x" @click="modal=null">×</button></div>
+        <div class="modal-body stack"><input type="text" x-model="pform.name" placeholder="e.g. Bank account opening set">
+          <div class="list" style="max-height:340px"><template x-for="t in templates" :key="t.id"><label class="item check"><input type="checkbox" :checked="(pform.template_ids||[]).includes(t.id)" @change="togglePackT(t.id)"><span x-text="t.title"></span></label></template></div></div>
+        <div class="modal-foot"><button @click="modal=null">Cancel</button><button class="primary" @click="savePack()">Save</button></div></div>
+    </div>
+  </section>
+  </template>
+
+  </main>
+
+  <!-- change password -->
+  <div class="backdrop" x-show="open" x-cloak @keydown.escape.window="open=false">
+    <div class="modal" style="max-width:440px"><div class="modal-head"><h2>Change password</h2><button class="x" @click="open=false">×</button></div>
+      <div class="modal-body stack">
+        <label class="f"><span>Current password</span><input type="password" x-model="old" autocomplete="current-password"></label>
+        <label class="f"><span>New password</span><input type="password" x-model="nw" autocomplete="new-password"></label>
+        <label class="f"><span>Confirm new password</span><input type="password" x-model="nw2" autocomplete="new-password"></label>
+        <p class="muted small">At least 10 characters, with upper- and lower-case letters and a number.</p></div>
+      <div class="modal-foot"><button @click="open=false">Cancel</button><button class="primary" :disabled="busy" @click="save()">Change password</button></div></div>
+  </div>
+</div>
+</template>
+
+<div class="empty" x-show="!$store.app.ready" style="padding-top:20vh"><span class="spinner dark"></span></div>
+<div class="toasts"><template x-for="t in $store.app.toasts" :key="t.id"><div class="toast" :class="t.kind" x-text="t.msg"></div></template></div>
+</body>
+</html>

@@ -1,0 +1,13 @@
+# RRBP DocGen - HTTPS front door. Caddy obtains and renews the certificate automatically.
+{$DOMAIN} {
+    encode gzip
+    request_body {
+        max_size 30MB
+    }
+    header Strict-Transport-Security "max-age=31536000; includeSubDomains"
+    reverse_proxy docgen:8000 {
+        transport http {
+            read_timeout 300s
+        }
+    }
+}

@@ -1,0 +1,36 @@
+# Builds RRBP_DocGen_Setup.exe on GitHub's Windows machines.
+# Push this folder to a private GitHub repo, open Actions > "Build Windows installer" > Run workflow,
+# then download the installer from the run's Artifacts.
+name: Build Windows installer
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install libraries
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller
+      - name: Run engine tests
+        run: python tests\test_engine.py
+      - name: Build exe
+        run: >
+          pyinstaller --noconfirm --clean --windowed --name "RRBP DocGen" --icon assets\app.ico
+          --add-data "assets;assets" --collect-all docx --collect-all docxcompose --collect-all docxtpl
+          --collect-data reportlab --hidden-import win32com.client --hidden-import pythoncom
+          --version-file version_info.txt main.py
+      - name: Build installer
+        run: |
+          choco install innosetup -y --no-progress
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer.iss
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RRBP_DocGen_Setup
+          path: dist/RRBP_DocGen_Setup.exe

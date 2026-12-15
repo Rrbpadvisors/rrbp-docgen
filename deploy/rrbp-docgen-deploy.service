@@ -1,0 +1,8 @@
+[Unit]
+Description=RRBP DocGen - pull and deploy new versions from GitHub
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/opt/rrbp-docgen/live/deploy/autodeploy.sh

@@ -1,0 +1,31 @@
+# RRBP DocGen — notes for Claude (and any developer)
+
+Owner: RRBP Advisors (www.rrbp.in). Compliance document generator: Word/PDF from templates + a client master.
+
+## Layout
+- `docgen/` — shared engine (database, variable detection, templating, letterheads, PDF export). `docgen/ui/` = desktop (PySide6) screens only.
+- `web/` — FastAPI web app (`app.py` routes, `auth.py`, `service.py`, `static/` Alpine.js front end, `admin.py` server account tools).
+- `main.py` — desktop app entry. `python -m web` — web server entry.
+- `deploy/` — server setup: live + test environments on one VPS, Caddy HTTPS, auto-update timer.
+- `tests/` — `test_engine.py`, `test_web.py`, `test_upgrade.py` (must all print OK), `e2e_browser.py` (screenshots).
+
+## Environments and branches
+| Branch | Environment | Address | Data |
+|---|---|---|---|
+| `develop` | TEST | https://test.docgen.rrbp.in | its own volume (`docgen-test_data`), throw-away |
+| `main` | LIVE | https://docgen.rrbp.in | real client data (`docgen-live_data`) |
+
+The server pulls both branches every 2 minutes (`deploy/deploy.sh`): backup → rebuild → health check → rollback on failure.
+
+## How to make a change
+1. Work on `develop`. Make the change.
+2. Run: `python tests/test_engine.py && python tests/test_web.py && python tests/test_upgrade.py` and `python tests/e2e_browser.py /tmp/shots`; look at the screenshots.
+3. Add a line to `CHANGELOG.md`; bump `APP_VERSION` in `docgen/__init__.py` for a release.
+4. Push `develop` → appears on the TEST site within ~3 minutes. The owner checks it there.
+5. Only when the owner says it can go live: merge `develop` into `main` and push → LIVE updates.
+
+## Rules
+- Never commit client data, databases, `setup_code.txt` or backups.
+- Database changes: append to `MIGRATIONS` in `docgen/db.py` (never edit or reorder old entries); use `_add_col(...)` for new columns. Never drop or rename columns that hold data.
+- Templates use docxtpl/Jinja (`{{ entity.name | upper }}`, `{%p for d in directors %}`); Indian formatters live in `docgen/formatters.py`.
+- Keep the RRBP logo and www.rrbp.in on branded output.

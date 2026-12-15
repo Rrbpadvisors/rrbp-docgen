@@ -1,0 +1,16 @@
+# HTTPS front door for both environments (certificates are issued and renewed automatically).
+services:
+  caddy:
+    image: caddy:2.8
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      LIVE_DOMAIN: ${LIVE_DOMAIN:?set in /opt/rrbp-docgen/proxy.env}
+      TEST_DOMAIN: ${TEST_DOMAIN:?set in /opt/rrbp-docgen/proxy.env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+volumes:
+  caddy_data:
+  caddy_config:

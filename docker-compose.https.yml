@@ -1,0 +1,29 @@
+# Internet-facing server with automatic HTTPS (Let's Encrypt via Caddy).
+#   1. Point a DNS record (e.g. docgen.rrbp.in) at this server's public IP.
+#   2. DOMAIN=docgen.rrbp.in docker compose -f docker-compose.https.yml up -d
+services:
+  docgen:
+    build: .
+    image: rrbp-docgen-web:1.0
+    restart: unless-stopped
+    expose:
+      - "8000"
+    volumes:
+      - docgen_data:/data
+  caddy:
+    image: caddy:2.8
+    restart: unless-stopped
+    depends_on: [docgen]
+    environment:
+      DOMAIN: ${DOMAIN:?Set DOMAIN, e.g. DOMAIN=docgen.rrbp.in}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+volumes:
+  docgen_data:
+  caddy_data:
+  caddy_config:

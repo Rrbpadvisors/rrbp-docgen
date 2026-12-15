@@ -1,0 +1,5 @@
+Copy the RRBP logo here as:  rrbp_logo.png
+(It is "rrbp-logo.png" in the "RRBP Brand" folder on Google Drive.)
+
+It is used in the app's sidebar, splash screen and on the RRBP Advisors letterhead.
+You can also set or change it any time in the app: Settings > Branding > Change logo...

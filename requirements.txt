@@ -1,0 +1,10 @@
+PySide6>=6.7
+python-docx>=1.1
+docxtpl>=0.18
+docxcompose>=1.4
+Jinja2>=3.1
+pypdf>=4.0
+reportlab>=4.0
+pdfplumber>=0.11
+Pillow>=10.0
+pywin32>=306; sys_platform == "win32"

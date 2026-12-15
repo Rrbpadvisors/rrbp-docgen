@@ -1,0 +1,15 @@
+# local data and builds - never commit client data
+data/
+backups/
+outputs/
+setup_code.txt
+*.sqlite3
+*.sqlite3-*
+.venv/
+.venv-web/
+dist/
+build/
+__pycache__/
+*.pyc
+*.zip
+.DS_Store

@@ -1,0 +1,27 @@
+# RRBP DocGen - live and test sites on one server.  RRBP Advisors | www.rrbp.in
+(common) {
+	encode gzip
+	request_body {
+		max_size 30MB
+	}
+	header Strict-Transport-Security "max-age=31536000"
+}
+
+{$LIVE_DOMAIN} {
+	import common
+	reverse_proxy 127.0.0.1:8000 {
+		transport http {
+			read_timeout 300s
+		}
+	}
+}
+
+{$TEST_DOMAIN} {
+	import common
+	header X-Robots-Tag "noindex, nofollow"
+	reverse_proxy 127.0.0.1:8001 {
+		transport http {
+			read_timeout 300s
+		}
+	}
+}
