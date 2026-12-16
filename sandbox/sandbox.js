@@ -114,7 +114,12 @@
 
   async function saveFile(blob, name) {
     const d = await downloadsApi();
-    if (!d) { toast('Saving files is not available in this view. Open the test copy from claude.ai to save files.', 'error'); return; }
+    if (!d) {  // an ordinary web page (e.g. GitHub Pages): a normal browser download
+      const url = URL.createObjectURL(blob), a = document.createElement('a');
+      a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 30000);
+      return;
+    }
     try { await d.save({ filename: name, data: blob }); }
     catch (e) {
       if (e && e.code === 'declined') return;

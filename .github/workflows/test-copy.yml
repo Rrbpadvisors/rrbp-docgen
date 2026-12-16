@@ -1,0 +1,60 @@
+# Builds the browser test copy of RRBP DocGen from the `develop` branch and puts it on GitHub Pages.
+# Every push to `develop` → tests run → test copy rebuilt → live at the repo's Pages address in ~3 minutes.
+# The live server (Hostinger) is NOT touched: it only follows `main`.
+name: Test copy (GitHub Pages)
+
+on:
+  push:
+    branches: [develop]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: test-copy
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Install app requirements
+        run: pip install -r requirements-web.txt
+      - name: Run tests
+        run: |
+          python tests/test_engine.py
+          python tests/test_web.py
+          python tests/test_upgrade.py
+          python tests/test_sandbox.py
+      - name: Cache browser runtime
+        uses: actions/cache@v4
+        with:
+          path: .sandbox-cache
+          key: sandbox-runtime-${{ hashFiles('sandbox/fetch_runtime.py') }}
+      - name: Fetch browser runtime
+        run: python sandbox/fetch_runtime.py
+      - name: Build test copy
+        run: python sandbox/build.py
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: build/sandbox
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

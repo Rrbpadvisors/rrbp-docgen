@@ -29,3 +29,8 @@ The server pulls both branches every 2 minutes (`deploy/deploy.sh`): backup → 
 - Database changes: append to `MIGRATIONS` in `docgen/db.py` (never edit or reorder old entries); use `_add_col(...)` for new columns. Never drop or rename columns that hold data.
 - Templates use docxtpl/Jinja (`{{ entity.name | upper }}`, `{%p for d in directors %}`); Indian formatters live in `docgen/formatters.py`.
 - Keep the RRBP logo and www.rrbp.in on branded output.
+
+## Test copy on GitHub Pages
+- Every push to `develop` runs `.github/workflows/test-copy.yml`: tests → `sandbox/fetch_runtime.py` → `sandbox/build.py` → GitHub Pages.
+- The test copy runs the real Python code in the browser (Pyodide) with sample data only. Never put client data in it.
+- Partner says "make it live" → merge `develop` into `main` → Hostinger auto-deploys (deploy/autodeploy.sh).
