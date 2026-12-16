@@ -18,7 +18,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, Response, UploadFile
-from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from docgen import APP_VERSION, FIRM_NAME, FIRM_WEBSITE, ai_assist, db as D, detector, exporter, layout, paths
@@ -51,8 +51,8 @@ def _auto_backup_loop():
         time.sleep(3600)
 
 
-@asynccontextmanager
-async def lifespan(_app):
+def startup(print_banner=True):
+    """Open the database and prepare first-run data. Used by the server (lifespan) and the browser test copy."""
     global db
     db = D.Database()
     auth.init(db)
@@ -60,13 +60,20 @@ async def lifespan(_app):
     if not db.get_setting("web_initialised"):
         db.set_setting("output_dir", str(paths.data_dir() / "outputs"))
         db.set_setting("web_initialised", "1")
-    print(f"  RRBP DocGen {APP_VERSION} ({COMMIT}) - {ENV.upper()} environment - data: {paths.data_dir()}",
-          flush=True)
-    if auth.user_count(db) == 0:
-        code = auth.setup_code()
-        print("\n" + "=" * 64 + f"\n  RRBP DocGen first-time setup code:  {code}\n"
-              f"  Open the app in a browser and enter this code to create the first partner account.\n"
-              f"  (also saved in {paths.data_dir() / 'setup_code.txt'})\n" + "=" * 64 + "\n", flush=True)
+    if print_banner:
+        print(f"  RRBP DocGen {APP_VERSION} ({COMMIT}) - {ENV.upper()} environment - data: {paths.data_dir()}",
+              flush=True)
+        if auth.user_count(db) == 0:
+            code = auth.setup_code()
+            print("\n" + "=" * 64 + f"\n  RRBP DocGen first-time setup code:  {code}\n"
+                  f"  Open the app in a browser and enter this code to create the first partner account.\n"
+                  f"  (also saved in {paths.data_dir() / 'setup_code.txt'})\n" + "=" * 64 + "\n", flush=True)
+    return db
+
+
+@asynccontextmanager
+async def lifespan(_app):
+    startup()
     threading.Thread(target=_auto_backup_loop, daemon=True).start()
     yield
 
@@ -145,7 +152,7 @@ def session(request: Request):
     u = auth.session_user(db, request.cookies.get(COOKIE))
     return {"user": auth.public(u), "needs_setup": auth.user_count(db) == 0,
             "app": {"version": APP_VERSION, "firm": FIRM_NAME, "website": FIRM_WEBSITE,
-                    "env": ENV, "commit": COMMIT}}
+                    "env": ENV, "commit": COMMIT, "demo_logins": ENV == "sandbox"}}
 
 
 @app.post("/api/setup")
@@ -715,10 +722,9 @@ def download_zip(body: dict, _=Depends(current)):
                 z.write(p, p.name)
             except FileNotFoundError:
                 continue
-    buf.seek(0)
     name = S.generator.safe_name(body.get("name") or "RRBP DocGen documents") + ".zip"
-    return StreamingResponse(buf, media_type="application/zip",
-                             headers={"Content-Disposition": f'attachment; filename="{name}"'})
+    return Response(buf.getvalue(), media_type="application/zip",
+                    headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
 
 # ================================================================== history & audit
@@ -864,7 +870,7 @@ async def restore(file: UploadFile = File(...), _=Depends(admin)):
 
 
 # ================================================================== front-end
-app.mount("/static", StaticFiles(directory=STATIC), name="static")
+app.mount("/static", StaticFiles(directory=STATIC, check_dir=False), name="static")
 
 
 @app.get("/")

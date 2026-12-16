@@ -62,6 +62,8 @@ def _word_convert(src: Path, dest: Path, fmt="pdf", pdfa=False):
 
 def to_pdf(docx: Path, pdf: Path, pdfa=False, engine="auto") -> Path:
     docx, pdf = Path(docx), Path(pdf)
+    if engine == "none":
+        raise RuntimeError("PDF files are made by the server version. This test copy makes the Word file only.")
     errors = []
     if engine in ("auto", "word") and word_available():
         try:

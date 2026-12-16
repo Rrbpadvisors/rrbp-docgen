@@ -27,7 +27,11 @@ const DEL = (u) => api('DELETE', u);
 const qs = (o) => new URLSearchParams(Object.entries(o).filter(([, v]) => v !== '' && v != null)).toString();
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const dlUrl = (path, inline) => '/api/download?' + qs({ path, inline: inline ? 1 : '' });
+/* In-page confirm / prompt (native dialogs are blocked inside some embedded viewers). */
+function uiConfirm(text, okLabel = 'OK') { return Alpine.store('app').dialogOpen({ text, okLabel, input: false }); }
+function uiPrompt(text, okLabel = 'OK') { return Alpine.store('app').dialogOpen({ text, okLabel, input: true }); }
 function saveBlob(blob, name) {
+  if (window.docgenSaveBlob) return window.docgenSaveBlob(blob, name);
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
   document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
 }
@@ -44,6 +48,14 @@ document.addEventListener('alpine:init', () => {
   Alpine.store('app', {
     ready: false, user: null, needsSetup: false, meta: null, info: {},
     page: null, params: {}, toasts: [], menuOpen: false, noLogo: false,
+    dialog: { open: false, text: '', input: false, value: '', okLabel: 'OK', resolve: null },
+    dialogOpen(opts) {
+      return new Promise(resolve => { this.dialog = { open: true, value: '', resolve, ...opts }; });
+    },
+    dialogClose(ok) {
+      const d = this.dialog; this.dialog = { ...d, open: false };
+      if (d.resolve) d.resolve(d.input ? (ok ? d.value : null) : ok);
+    },
     get isAdmin() { return this.user && this.user.role === 'admin'; },
     toast(msg, kind = 'info', ms = 3500) {
       const t = { id: Math.random(), msg, kind }; this.toasts.push(t);
@@ -239,6 +251,7 @@ function generatePage() {
       this.pdfBusy = true;
       try {
         const b = await api('POST', '/api/generate/preview-pdf', this.payload({ values: this.values, options: this.options }), { blob: true });
+        if (window.docgenShowDocx && b.type.includes('wordprocessingml')) { window.docgenShowDocx(b, 'Preview.docx', true); this.pdfBusy = false; return; }
         if (this.pdfUrl) URL.revokeObjectURL(this.pdfUrl);
         this.pdfUrl = URL.createObjectURL(b);
       } catch (e) { Alpine.store('app').fail(e); }
@@ -249,7 +262,7 @@ function generatePage() {
       const s = Alpine.store('app');
       if (!this.templateIds.length) return s.toast('Choose a template first.', 'error');
       const missing = this.allFields.filter(f => !String(this.values[f.key] ?? '').trim()).map(f => f.label);
-      if (missing.length && !confirm(`${missing.length} field(s) are empty and will print as a blank line:\n\n${missing.slice(0, 12).join('\n')}${missing.length > 12 ? '\n…' : ''}\n\nGenerate anyway?`)) return;
+      if (missing.length && !await uiConfirm(`${missing.length} field(s) are empty and will print as a blank line:\n\n${missing.slice(0, 12).join('\n')}${missing.length > 12 ? '\n…' : ''}\n\nGenerate anyway?`)) return;
       this.busy = true; this.result = null; this.error = '';
       try {
         this.result = await POST('/api/generate/run', this.payload({ values: this.values, options: this.options,
@@ -302,11 +315,11 @@ function libraryPage() {
       catch (e) { Alpine.store('app').fail(e); }
     },
     async remove() {
-      if (!confirm(`Delete "${this.detail.template.title}" and all its versions? Generated documents are not affected.`)) return;
+      if (!await uiConfirm(`Delete "${this.detail.template.title}" and all its versions? Generated documents are not affected.`)) return;
       try { await DEL('/api/templates/' + this.sel); this.sel = null; this.detail = null; this.load(); } catch (e) { Alpine.store('app').fail(e); }
     },
     async flagLaw() {
-      const t = prompt('Flag every template whose law reference contains:\n(e.g. s.180, SS-1, Companies Act 2013)');
+      const t = await uiPrompt('Flag every template whose law reference contains:\n(e.g. s.180, SS-1, Companies Act 2013)');
       if (!t) return;
       try { const r = await POST('/api/templates/flag-law', { text: t }); Alpine.store('app').toast(`${r.flagged} template(s) flagged for review.`, 'success'); this.refresh(); }
       catch (e) { Alpine.store('app').fail(e); }
@@ -457,7 +470,7 @@ function clientsPage() {
       this.busy = false;
     },
     async remove() {
-      if (!confirm('Delete this client, its people links and meetings? Generated documents are kept.')) return;
+      if (!await uiConfirm('Delete this client, its people links and meetings? Generated documents are kept.')) return;
       try { await DEL('/api/entities/' + this.sel); this.sel = null; this.d = null; await this.load(); } catch (e) { Alpine.store('app').fail(e); }
     },
     get people() { return (this.d ? this.d.people : []).filter(p => this.showCeased || !p.cessation_date); },
@@ -477,7 +490,7 @@ function clientsPage() {
     },
     async savePerson() {
       const din = (this.pform.person.din || '').trim();
-      if (din && !/^\d{8}$/.test(din) && !confirm('A DIN / DPIN is normally 8 digits. Save anyway?')) return;
+      if (din && !/^\d{8}$/.test(din) && !await uiConfirm('A DIN / DPIN is normally 8 digits. Save anyway?')) return;
       const body = { person: { ...this.pform.person, id: this.pform.existing || null }, link: this.pform.link };
       this.busy = true;
       try {
@@ -488,7 +501,7 @@ function clientsPage() {
       this.busy = false;
     },
     async removePerson(row) {
-      if (!confirm(`Remove ${row.name} from this client? (To record a resignation, edit the person and fill the cessation date instead.)`)) return;
+      if (!await uiConfirm(`Remove ${row.name} from this client? (To record a resignation, edit the person and fill the cessation date instead.)`)) return;
       try { await DEL(`/api/entities/${this.sel}/people/${row.link_id}`); await this.open(this.sel); } catch (e) { Alpine.store('app').fail(e); }
     },
     showMeeting(row) {
@@ -507,7 +520,7 @@ function clientsPage() {
       this.busy = false;
     },
     async removeMeeting(row) {
-      if (!confirm('Delete this meeting?')) return;
+      if (!await uiConfirm('Delete this meeting?')) return;
       try { await DEL('/api/meetings/' + row.id); await this.open(this.sel); } catch (e) { Alpine.store('app').fail(e); }
     },
     async uploadLh(ev) {
@@ -580,13 +593,13 @@ function settingsPage() {
       finally { ev.target.value = ''; }
     },
     async restore(ev) {
-      if (!confirm('Restore replaces the current clients, templates, letterheads and history with the backup. Continue?')) { ev.target.value = ''; return; }
+      if (!await uiConfirm('Restore replaces the current clients, templates, letterheads and history with the backup. Continue?')) { ev.target.value = ''; return; }
       const r = await this.upload('/api/restore', ev);
       if (r) { Alpine.store('app').user = null; }
     },
     async rebuildLh() { try { await POST('/api/settings/rebuild-letterhead'); Alpine.store('app').toast('RRBP letterhead rebuilt with the current logo.', 'success'); } catch (e) { Alpine.store('app').fail(e); } },
     async defaultLh(l) { try { await POST(`/api/letterheads/${l.id}/default`); this.load(); } catch (e) { Alpine.store('app').fail(e); } },
-    async deleteLh(l) { if (!confirm(`Delete letterhead "${l.name}"?`)) return; try { await DEL('/api/letterheads/' + l.id); this.load(); } catch (e) { Alpine.store('app').fail(e); } },
+    async deleteLh(l) { if (!await uiConfirm(`Delete letterhead "${l.name}"?`)) return; try { await DEL('/api/letterheads/' + l.id); this.load(); } catch (e) { Alpine.store('app').fail(e); } },
     async backup() {
       this.busy = true;
       try { const r = await POST('/api/backup'); Alpine.store('app').toast('Backup saved on the server: ' + r.file, 'success', 7000); await this.load(); }
@@ -612,7 +625,7 @@ function settingsPage() {
     async savePack() {
       try { await POST('/api/packs', this.pform); this.modal = null; this.load(); } catch (e) { Alpine.store('app').fail(e); }
     },
-    async deletePack(p) { if (!confirm(`Delete pack "${p.name}"? Templates are not affected.`)) return; try { await DEL('/api/packs/' + p.id); this.load(); } catch (e) { Alpine.store('app').fail(e); } },
+    async deletePack(p) { if (!await uiConfirm(`Delete pack "${p.name}"? Templates are not affected.`)) return; try { await DEL('/api/packs/' + p.id); this.load(); } catch (e) { Alpine.store('app').fail(e); } },
     packNames(p) { return p.template_ids.map(id => (this.templates.find(t => t.id === id) || {}).title || '?').join(', '); },
     fmtDate,
   };

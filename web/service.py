@@ -166,8 +166,8 @@ def options(p: dict) -> generator.GenOptions:
                                 draft=bool(o.get("draft")), page_numbers=bool(o.get("page_numbers")))
 
 
-def preview_pdf(db, p: dict) -> bytes:
-    """Render the first document of the request to a temporary PDF (not logged, DRAFT watermark)."""
+def preview_docx(db, p: dict, out: Path) -> Path:
+    """Render the first document of the request, with its layout, to `out` (not logged)."""
     ids = [int(i) for i in p.get("template_ids") or []]
     ctx = ctx_for(db, p, p.get("values") or {})
     if p.get("mode") == "batch":
@@ -177,13 +177,21 @@ def preview_pdf(db, p: dict) -> bytes:
     t = db.template(ids[0])
     o = options(p)
     with tempfile.TemporaryDirectory() as td:
-        td = Path(td)
+        laid = Path(td) / "l.docx"
         lh = generator.letterhead_for(db, o, p.get("entity_id")) if o.layout in ("letterhead", "firm") else None
         lay = o.layout if (lh or o.layout in ("plain", "preprinted")) else "plain"
-        layout.apply_layout(resolve(t["file_path"]), td / "l.docx", lay, lh, o.page_numbers,
+        layout.apply_layout(resolve(t["file_path"]), laid, lay, lh, o.page_numbers,
                             float(db.get_setting("preprinted_top", "1.9")),
                             float(db.get_setting("preprinted_bottom", "1.2")))
-        templater.render(td / "l.docx", ctx, td / "r.docx")
+        templater.render(laid, ctx, out)
+    return out
+
+
+def preview_pdf(db, p: dict) -> bytes:
+    """Render the first document of the request to a temporary PDF (not logged, PREVIEW watermark)."""
+    with tempfile.TemporaryDirectory() as td:
+        td = Path(td)
+        preview_docx(db, p, td / "r.docx")
         exporter.to_pdf(td / "r.docx", td / "r.pdf", False, db.get_setting("pdf_engine", "auto"))
         exporter.watermark_pdf(td / "r.pdf", "PREVIEW")
         return (td / "r.pdf").read_bytes()
