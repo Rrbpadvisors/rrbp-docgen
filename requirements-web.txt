@@ -1,6 +1,9 @@
-fastapi>=0.110
-uvicorn[standard]>=0.29
-python-multipart>=0.0.9
+# Exact versions that pass tests/ — upgrade deliberately, then re-run the tests.
+fastapi==0.168.1
+starlette==1.7.0
+httpx==0.29.0
+uvicorn[standard]==0.54.0
+python-multipart==0.0.32
 python-docx>=1.1
 docxtpl>=0.18
 docxcompose>=1.4
