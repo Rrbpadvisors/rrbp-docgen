@@ -2,6 +2,9 @@
 
 Each version is tried on the **test** site (branch `develop`) before it goes **live** (branch `main`).
 
+## Unreleased
+- Test copy: AI assist now works in the browser (key stays in that browser only).
+
 ## 1.1.0 — 2026-12-16
 - Test and live environments on one server, each with its own database (`deploy/`)
 - Automatic updates from GitHub every 2 minutes, with a database backup before each update and automatic rollback if the new version does not start

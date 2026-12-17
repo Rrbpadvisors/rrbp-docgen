@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import re
+import sys
 import urllib.request
 
 from .detector import Candidate
@@ -41,6 +42,29 @@ def mask(text: str, candidates: list[Candidate]) -> str:
     return text
 
 
+def _post_from_browser(body: bytes, headers: dict) -> dict:
+    """Browser test copy (Pyodide): Python has no network there, so ask the browser to send the request.
+    The key goes straight from this browser to Anthropic; it is never sent anywhere else."""
+    import js  # only exists inside Pyodide
+    xhr = js.XMLHttpRequest.new()
+    xhr.open("POST", API_URL, False)  # synchronous: the Studio waits for the answer
+    for k, v in headers.items():
+        xhr.setRequestHeader(k, v)
+    xhr.setRequestHeader("anthropic-dangerous-direct-browser-access", "true")
+    try:
+        xhr.send(body.decode())
+    except Exception as e:
+        raise RuntimeError("Could not reach Claude from this browser. Check the internet connection.") from e
+    try:
+        data = json.loads(str(xhr.responseText or "{}"))
+    except ValueError:
+        data = {}
+    if int(xhr.status) != 200:
+        msg = (data.get("error") or {}).get("message") if isinstance(data, dict) else None
+        raise RuntimeError(f"Claude answered {int(xhr.status)}: {msg or 'request refused'}")
+    return data
+
+
 def suggest(text: str, known: list[Candidate], api_key: str, model: str = DEFAULT_MODEL,
             db=None, timeout=90) -> list[Candidate]:
     if not api_key:
@@ -51,12 +75,15 @@ def suggest(text: str, known: list[Candidate], api_key: str, model: str = DEFAUL
         "max_tokens": 2000,
         "messages": [{"role": "user", "content": PROMPT + masked}],
     }).encode()
-    req = urllib.request.Request(API_URL, data=body, method="POST", headers={
-        "x-api-key": api_key, "anthropic-version": "2023-06-01", "content-type": "application/json"})
+    headers = {"x-api-key": api_key, "anthropic-version": "2023-06-01", "content-type": "application/json"}
     if db:
         db.audit("ai.request", f"model={model} chars_sent={len(masked)}")
-    with urllib.request.urlopen(req, timeout=timeout) as r:
-        data = json.loads(r.read().decode())
+    if sys.platform == "emscripten":
+        data = _post_from_browser(body, headers)
+    else:
+        req = urllib.request.Request(API_URL, data=body, method="POST", headers=headers)
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            data = json.loads(r.read().decode())
     out = "".join(b.get("text", "") for b in data.get("content", []) if b.get("type") == "text")
     m = re.search(r"\[.*\]", out, re.S)
     items = json.loads(m.group(0)) if m else []
