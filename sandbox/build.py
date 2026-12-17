@@ -67,7 +67,10 @@ def main():
                         '<meta name="claude:search" content="A working test copy of RRBP DocGen, a compliance document '
                         "generator, running in the browser with sample data. Sign in, pick a template and a client, "
                         'fill the gaps and generate Word documents; manage templates, clients and settings.">')
-    manifest = {"packages": PACKAGES, "wheels": wheels}
+    import hashlib, os, subprocess
+    build_id = (os.environ.get("GITHUB_SHA") or subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT,
+                capture_output=True, text=True).stdout.strip() or hashlib.sha1((OUT / "app.zip").read_bytes()).hexdigest())[:7]
+    manifest = {"packages": PACKAGES, "wheels": wheels, "build": build_id}
     loader = ('<link rel="stylesheet" href="static/sandbox.css">\n'
               f"<script>window.SANDBOX_MANIFEST = {json.dumps(manifest)};</script>\n"
               '<script src="py/pyodide.js"></script>\n<script src="static/jszip.min.js"></script>\n'

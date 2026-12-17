@@ -54,9 +54,10 @@
     status('Loading document tools…', 65);
     await py.loadPackage(MANIFEST.wheels.map(w => PY + w), { messageCallback: () => { } });
     status('Loading RRBP DocGen…', 80);
-    const zip = await (await fetch(new URL('app.zip', BASE))).arrayBuffer();
+    // always the app code of THIS build: never an older copy the browser kept
+    const zip = await (await fetch(new URL('app.zip?v=' + (MANIFEST.build || Date.now()), BASE), { cache: 'no-store' })).arrayBuffer();
     py.unpackArchive(zip, 'zip', { extractDir: '/app' });
-    py.runPython("import sys; sys.path.insert(0, '/app')");
+    py.runPython("import sys, os; sys.path.insert(0, '/app'); os.environ['GIT_SHA'] = " + JSON.stringify(String(MANIFEST.build || 'browser')));
     sb = py.pyimport('web.sandbox');
     status('Preparing templates and the demo client…', 90);
     sb.init();
