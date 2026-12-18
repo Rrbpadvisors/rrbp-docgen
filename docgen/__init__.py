@@ -4,7 +4,7 @@ RRBP Advisors | www.rrbp.in
 """
 
 APP_NAME = "RRBP DocGen"
-APP_VERSION = "1.1.0"
+APP_VERSION = "2.0.0"
 FIRM_NAME = "RRBP Advisors"
 FIRM_WEBSITE = "www.rrbp.in"
 FIRM_EMAIL = "cs@rrbp.in"

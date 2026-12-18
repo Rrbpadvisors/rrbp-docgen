@@ -76,7 +76,7 @@ def main():
             page.click("button:has-text('Try the included sample')")
             page.wait_for_selector("text=Proposed variables")
             shot("04_studio")
-            page.click(".nav a:has-text('Entity Master')")
+            page.click(".nav a:has-text('Clients')")
             page.wait_for_selector("text=Save details")
             shot("05_clients")
             page.click(".nav a:has-text('Settings')")

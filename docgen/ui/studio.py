@@ -257,8 +257,7 @@ class StudioPage(QWidget):
             return
         self.ai_btn.setEnabled(False)
         self.ai_btn.setText("Asking Claude…")
-        self.worker = Worker(ai_assist.suggest, self.text, self.cands, self.db.get_setting("ai_key", ""),
-                             self.db.get_setting("ai_model", ai_assist.DEFAULT_MODEL), self.db)
+        self.worker = Worker(ai_assist.suggest, self.db, self.text, self.cands)
         self.worker.done.connect(self._ai_done)
         self.worker.failed.connect(self._ai_failed)
         self.worker.start()

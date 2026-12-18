@@ -1,5 +1,5 @@
 # local data and builds - never commit client data
-data/
+/data/
 backups/
 outputs/
 setup_code.txt

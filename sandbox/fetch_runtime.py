@@ -24,7 +24,7 @@ CORE = ["pyodide.js", "pyodide.asm.js", "pyodide.asm.wasm", "python_stdlib.zip",
 PACKAGES = ["lxml", "sqlite3", "jinja2", "markupsafe", "pydantic", "pydantic-core", "typing-extensions",
             "annotated-types", "anyio", "sniffio", "idna", "six", "pillow", "ssl", "hashlib", "openssl"]
 PURE = ["python-docx==1.2.0", "docxtpl==0.20.2", "docxcompose==2.2.0", "fastapi==0.115.12",
-        "starlette==0.46.2", "python-multipart==0.0.20"]
+        "starlette==0.46.2", "python-multipart==0.0.20", "pypdf==6.17.0"]
 NPM = ["docx-preview@0.3.5", "jszip@3.10.1"]
 
 
@@ -49,9 +49,11 @@ def main():
             tar.extractall(py_dir, members=[m for m in tar.getmembers() if Path(m.name).name in wanted],
                            filter=lambda m, path: m.replace(name=Path(m.name).name))
         print("pyodide files:", len(list(py_dir.iterdir())))
-    if not list(wheel_dir.glob("*.whl")):
+    have = {norm(w.name.split("-")[0]) for w in wheel_dir.glob("*.whl")}
+    missing = [p for p in PURE if norm(p.split("==")[0]) not in have]
+    if missing:
         subprocess.run([sys.executable, "-m", "pip", "download", "--no-deps", "--only-binary=:all:", "-d",
-                        str(wheel_dir), "-q", *PURE], check=True)
+                        str(wheel_dir), "-q", *missing], check=True)
     for spec in NPM:
         name = spec.split("@")[0]
         if not (js_dir / name).exists():

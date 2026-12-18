@@ -36,6 +36,7 @@ jobs:
           python tests/test_web.py
           python tests/test_upgrade.py
           python tests/test_sandbox.py
+          python tests/test_v2.py
       - name: Cache browser runtime
         uses: actions/cache@v4
         with:

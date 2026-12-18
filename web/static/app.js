@@ -296,7 +296,8 @@ function libraryPage() {
       } catch (e) { Alpine.store('app').fail(e); }
     },
     reload: debounce(function () { this.load(); }, 300),
-    async open(id) {
+    async open(id, keepTab) {
+      if (this.sel !== id && !keepTab) this.tab = 'details';
       this.sel = id;
       try { this.detail = await GET('/api/templates/' + id); } catch (e) { Alpine.store('app').fail(e); }
     },
@@ -439,18 +440,20 @@ function studioPage() {
 /* ------------------------------------------------------------------ clients */
 function clientsPage() {
   return {
+    ...mcaMixin(), ...recordsMixin(),
     search: '', entities: [], sel: null, d: null, tab: 'details', form: {}, busy: false,
     modal: null, pform: {}, persons: [], mform: {}, editId: null, lhChoice: '', showCeased: false,
     async init() {
       await this.load();
       const p = Alpine.store('app').params;
       if (p.new) this.newClient();
-      else if (p.entity) this.open(Number(p.entity));
+      else if (p.import) { await this.openImport(Number(p.import)); if (this.mca && this.mca.entity_id) this.open(this.mca.entity_id, true); }
+      else if (p.entity) { this.open(Number(p.entity)); if (p.tab) this.showTab(p.tab); }
       else if (this.entities.length) this.open(this.entities[0].id);
     },
     async load() { try { this.entities = (await GET('/api/entities?' + qs({ search: this.search }))).entities; } catch (e) { Alpine.store('app').fail(e); } },
     reload: debounce(function () { this.load(); }, 300),
-    blankEntity() { const o = {}; for (const [k] of Alpine.store('app').meta.entity_fields) o[k] = ''; o.type = 'Private Limited'; return o; },
+    blankEntity() { const m = Alpine.store('app').meta; const o = {}; for (const [k] of m.entity_fields.concat(m.mca_fields || [])) o[k] = ''; o.type = 'Private Limited'; return o; },
     newClient() { this.sel = 'new'; this.d = null; this.form = this.blankEntity(); this.tab = 'details'; },
     async open(id) {
       this.sel = id;
@@ -458,8 +461,11 @@ function clientsPage() {
         this.d = await GET('/api/entities/' + id);
         const f = this.blankEntity(); for (const k in f) f[k] = this.d.entity[k] ?? ''; this.form = f;
         this.lhChoice = this.d.entity.letterhead_id || '';
+        if (this.tab === 'records') await this.loadRecords();
       } catch (e) { Alpine.store('app').fail(e); }
     },
+    showTab(t) { this.tab = t; if (t === 'records') this.loadRecords(); },
+    get pendingImports() { return ((this.d && this.d.imports) || []).filter(i => i.status === 'Pending').length; },
     async save() {
       this.busy = true;
       try {
@@ -538,6 +544,222 @@ function clientsPage() {
   };
 }
 
+/* ------------------------------------------------------------------ v2.0: drafting assistant */
+const SANDBOX = () => (Alpine.store('app').info.env === 'sandbox');
+async function viewDocx(url, pdfUrl) {
+  try {
+    if (window.docgenShowDocx) { const b = await api('GET', url, undefined, { blob: true }); return window.docgenShowDocx(b); }
+    window.open(pdfUrl, '_blank', 'noopener');
+  } catch (e) { Alpine.store('app').fail(e); }
+}
+function markBlanks(text) { return esc(text || '').replace(/_{5,}/g, m => '<mark>' + m + '</mark>'); }
+function filesFrom(ev) { return Array.from(ev.target.files || []).filter(f => /\.(pdf|docx|txt|png|jpe?g|webp)$/i.test(f.name)); }
+
+function assistantPage() {
+  return {
+    instruction: '', entityId: '', templateId: '', layout: 'letterhead', files: [], busy: false, step: 0,
+    entities: [], templates: [], recent: [], ai: {},
+    steps: ['Reading your instruction', 'Finding the client', 'Filing the supporting files', 'Choosing the template',
+      'Filling from the client master and records', 'Checking accuracy', 'Saving the draft'],
+    examples: [
+      'Board resolution for opening a current account with HDFC Bank, GIFT City branch; any two directors to operate',
+      'Notice of the Annual General Meeting for FY 2025-26 to be held on 30 September at the registered office',
+      'Consent letter of the director for appointment (DIR-2) and declaration under section 164',
+      'Covering letter to IFSCA submitting the quarterly compliance report'],
+    async init() {
+      const s = Alpine.store('app'); this.ai = s.meta.ai || {};
+      if (s.params.entity) this.entityId = String(s.params.entity);
+      try {
+        const [e, t, d] = await Promise.all([GET('/api/entities'), GET('/api/templates?status=Approved'), GET('/api/drafts')]);
+        this.entities = e.entities; this.templates = t.templates; this.recent = d.drafts.slice(0, 12);
+      } catch (e) { s.fail(e); }
+    },
+    addFiles(ev) { this.files = this.files.concat(filesFrom(ev)); ev.target.value = ''; },
+    async run() {
+      const s = Alpine.store('app');
+      if (this.instruction.trim().length < 5) { s.toast('Describe the document you need first.', 'error'); return; }
+      const fd = new FormData();
+      fd.append('instruction', this.instruction); fd.append('entity_id', this.entityId);
+      fd.append('template_id', this.templateId); fd.append('layout', this.layout);
+      for (const f of this.files) fd.append('files', f, f.name);
+      this.busy = true; this.step = 0;
+      const timer = setInterval(() => { if (this.step < this.steps.length - 1) this.step++; }, 1400);
+      try {
+        const r = await POST('/api/assistant/draft', fd);
+        if (r.skipped && r.skipped.length) s.toast('Skipped (type not supported): ' + r.skipped.join(', '), 'info', 6000);
+        s.go('draft', { id: r.draft_id });
+      } catch (e) { s.fail(e); }
+      clearInterval(timer); this.busy = false;
+    },
+    fmtDate,
+  };
+}
+
+function draftsPage() {
+  return {
+    rows: [], counts: {}, search: '', status: '', entityId: '', entities: [],
+    async init() {
+      const p = Alpine.store('app').params; this.status = p.status || ''; this.entityId = p.entity || '';
+      try { this.entities = (await GET('/api/entities')).entities; } catch (e) { }
+      await this.load();
+    },
+    async load() {
+      try { const r = await GET('/api/drafts?' + qs({ search: this.search, status: this.status, entity_id: this.entityId })); this.rows = r.drafts; this.counts = r.counts; }
+      catch (e) { Alpine.store('app').fail(e); }
+    },
+    reload: debounce(function () { this.load(); }, 300),
+    open(r) { Alpine.store('app').go('draft', { id: r.id }); },
+    fmtDate,
+  };
+}
+
+function draftPage() {
+  return {
+    d: null, id: null, tab: 'fields', values: {}, busy: false, instruction: '', overrides: {}, entities: [],
+    meta: { entity_id: '', meeting_id: '', signatory_link_id: '', layout: 'letterhead' }, uploadNote: '',
+    async init() {
+      this.id = Number(Alpine.store('app').params.id);
+      try { this.entities = (await GET('/api/entities')).entities; } catch (e) { }
+      await this.load();
+    },
+    async load() {
+      try {
+        this.d = await GET('/api/drafts/' + this.id);
+        const v = {}; for (const g of this.d.fields) for (const f of g.fields) v[f.key] = f.value; this.values = v;
+        this.meta = { entity_id: this.d.entity_id || '', meeting_id: this.d.meeting_id || '', signatory_link_id: this.d.signatory_link_id || '', layout: this.d.layout || 'letterhead' };
+        if (!this.d.fields.length && this.tab === 'fields') this.tab = this.d.ai.enabled ? 'ai' : 'upload';
+        const ov = {}; for (const i of (this.d.checks || {}).issues || []) if (i.override) ov[i.id] = i.override; this.overrides = ov;
+      } catch (e) { Alpine.store('app').fail(e); }
+    },
+    get locked() { return this.d && this.d.status === 'Approved'; },
+    get errors() { return ((this.d && this.d.checks) || {}).issues ? this.d.checks.issues.filter(i => i.severity === 'error') : []; },
+    get openErrors() { return this.errors.filter(i => !(this.overrides[i.id] || '').trim()); },
+    async act(fn, okMsg) {
+      this.busy = true;
+      try { const r = await fn(); if (okMsg) Alpine.store('app').toast(typeof okMsg === 'function' ? okMsg(r) : okMsg, 'success', 5000); await this.load(); return r; }
+      catch (e) { Alpine.store('app').fail(e); }
+      finally { this.busy = false; }
+    },
+    saveValues() {
+      const changed = {}; for (const g of this.d.fields) for (const f of g.fields) if ((this.values[f.key] ?? '') !== (f.value ?? '') && !f.key.startsWith('entity.')) changed[f.key] = this.values[f.key];
+      return this.act(() => PUT('/api/drafts/' + this.id, { values: changed, note: 'Fields edited' }), r => `Saved as revision ${r.rev}` + (r.missing.length ? ` - ${r.missing.length} value(s) still missing` : ''));
+    },
+    saveMeta() { return this.act(() => PUT('/api/drafts/' + this.id, { ...this.meta, note: 'Client / meeting / signatory / layout changed' }), r => `Saved as revision ${r.rev}`); },
+    async rename() {
+      const t = await uiPrompt('Title of this draft:', 'Rename'); if (!t) return;
+      this.act(() => PUT('/api/drafts/' + this.id, { title: t, note: 'Renamed' }));
+    },
+    revise() {
+      if (this.instruction.trim().length < 3) return;
+      return this.act(async () => { const r = await POST(`/api/drafts/${this.id}/revise`, { instruction: this.instruction }); this.instruction = ''; return r; }, r => 'Changed: ' + (r.note || 'done') + ` (revision ${r.rev})`);
+    },
+    upload(ev) {
+      const f = ev.target.files[0]; if (!f) return;
+      const fd = new FormData(); fd.append('file', f); fd.append('note', this.uploadNote);
+      ev.target.value = '';
+      return this.act(() => POST(`/api/drafts/${this.id}/upload`, fd), r => `Your edited file is revision ${r.rev}. Run the checks before approval.`);
+    },
+    verify(ai) { return this.act(() => POST(`/api/drafts/${this.id}/verify`, ai === undefined ? {} : { ai }), r => `Checks done: ${r.errors} error(s), ${r.warnings} warning(s)` + (r.ai_error ? ' (AI check failed: ' + r.ai_error + ')' : '')); },
+    setStatus(st) { return this.act(() => POST(`/api/drafts/${this.id}/status`, { status: st }), st === 'In review' ? 'Sent for partner review' : 'Back to draft'); },
+    async approve() {
+      if (this.openErrors.length) { Alpine.store('app').toast('Fix the errors, or write the reason for accepting each one, then approve.', 'error', 6000); return; }
+      if (!await uiConfirm('Approve this draft? The final Word' + (SANDBOX() ? '' : ' and PDF') + ' will be filed in the client\'s folder and in History, and the draft will be locked.', 'Approve')) return;
+      this.act(() => POST(`/api/drafts/${this.id}/approve`, { overrides: this.overrides }), 'Approved - ready to print.');
+    },
+    reopen() { return this.act(() => POST(`/api/drafts/${this.id}/reopen`), 'Reopened for changes'); },
+    restore(rev) { return this.act(() => POST(`/api/drafts/${this.id}/restore`, { rev }), r => `Revision ${rev} restored as revision ${r.rev}`); },
+    async remove() {
+      if (!await uiConfirm('Delete this draft and all its revisions?', 'Delete')) return;
+      try { await DEL('/api/drafts/' + this.id); Alpine.store('app').go('drafts'); } catch (e) { Alpine.store('app').fail(e); }
+    },
+    view(rev) { viewDocx(`/api/drafts/${this.id}/file?` + qs({ rev: rev || '', inline: 1 }), `/api/drafts/${this.id}/file?` + qs({ kind: 'pdf', rev: rev || '', inline: 1 })); },
+    fileUrl(kind, rev) { return `/api/drafts/${this.id}/file?` + qs({ kind, rev: rev || '' }); },
+    get sandbox() { return SANDBOX(); },
+    markBlanks, fmtDate,
+  };
+}
+
+/* MCA master-data review (used from the Clients page) */
+function mcaMixin() {
+  return {
+    mca: null, mcaAccept: {}, mcaEdits: {}, mcaBusy: false,
+    async uploadMca(ev, entityId) {
+      const f = ev.target.files[0]; ev.target.value = ''; if (!f) return;
+      const fd = new FormData(); fd.append('file', f); if (entityId) fd.append('entity_id', entityId);
+      this.mcaBusy = true;
+      try {
+        const r = await POST('/api/mca/upload', fd);
+        if (!r.changes.length) { Alpine.store('app').toast('The client master already matches this MCA data - nothing to change.', 'success', 6000); if (r.entity_id) this.open(r.entity_id); }
+        else await this.openImport(r.import_id);
+      } catch (e) { Alpine.store('app').fail(e); }
+      this.mcaBusy = false;
+    },
+    async openImport(id) {
+      try {
+        this.mca = await GET('/api/mca/imports/' + id);
+        this.mcaAccept = {}; this.mcaEdits = {};
+        for (const c of this.mca.changes) { this.mcaAccept[c.id] = !!c.accept; if (c.kind === 'field') this.mcaEdits[c.id] = c.new; }
+        this.modal = 'mca';
+      } catch (e) { Alpine.store('app').fail(e); }
+    },
+    async approveMca() {
+      const accept = Object.keys(this.mcaAccept).filter(k => this.mcaAccept[k]).map(Number);
+      const edits = {}; for (const c of this.mca.changes) if (c.kind === 'field' && this.mcaEdits[c.id] !== c.new) edits[c.id] = this.mcaEdits[c.id];
+      this.mcaBusy = true;
+      try {
+        const r = await POST(`/api/mca/imports/${this.mca.id}/approve`, { accept, edits });
+        this.modal = null; Alpine.store('app').toast(`${accept.length} change(s) saved to the client master`, 'success');
+        await this.load(); await this.open(r.entity_id);
+      } catch (e) { Alpine.store('app').fail(e); }
+      this.mcaBusy = false;
+    },
+    async rejectMca() {
+      const note = await uiPrompt('Reason for rejecting this upload (optional):', 'Reject'); if (note === null) return;
+      try { await POST(`/api/mca/imports/${this.mca.id}/reject`, { note }); this.modal = null; if (this.sel && this.sel !== 'new') this.open(this.sel); }
+      catch (e) { Alpine.store('app').fail(e); }
+    },
+  };
+}
+
+/* client records (supporting documents) */
+function recordsMixin() {
+  return {
+    recs: [], recKinds: [], recKind: '', recBusy: false, rec: null,
+    async loadRecords() { try { const r = await GET(`/api/entities/${this.sel}/files`); this.recs = r.files; this.recKinds = r.kinds; } catch (e) { Alpine.store('app').fail(e); } },
+    async addRecords(ev) {
+      const files = filesFrom(ev); const skipped = (ev.target.files || []).length - files.length; ev.target.value = '';
+      if (!files.length) { Alpine.store('app').toast('No PDF, Word, text or image files found.', 'error'); return; }
+      const fd = new FormData(); for (const f of files) fd.append('files', f, f.name); if (this.recKind) fd.append('kind', this.recKind);
+      this.recBusy = true;
+      try {
+        const r = await POST(`/api/entities/${this.sel}/files`, fd);
+        Alpine.store('app').toast(`${r.added.length} file(s) added` + (r.duplicates.length ? `, ${r.duplicates.length} already there` : '') + (skipped + r.skipped.length ? `, ${skipped + r.skipped.length} skipped (type)` : ''), 'success', 6000);
+        await this.loadRecords(); await this.open(this.sel, true);
+      } catch (e) { Alpine.store('app').fail(e); }
+      this.recBusy = false;
+    },
+    async readAI(f) {
+      this.recBusy = true;
+      try { const r = await POST(`/api/files/${f.id}/read`, { ai: true }); Alpine.store('app').toast('Read: ' + (r.facts.document_type || r.status), 'success'); await this.loadRecords(); }
+      catch (e) { Alpine.store('app').fail(e); }
+      this.recBusy = false;
+    },
+    async setKind(f, kind) { try { await PUT(`/api/files/${f.id}`, { kind }); f.kind = kind; } catch (e) { Alpine.store('app').fail(e); } },
+    async delRecord(f) {
+      if (!await uiConfirm(`Delete "${f.title}" from this client's records?`, 'Delete')) return;
+      try { await DEL('/api/files/' + f.id); await this.loadRecords(); } catch (e) { Alpine.store('app').fail(e); }
+    },
+    async showRecord(f) { try { this.rec = await GET('/api/files/' + f.id); this.modal = 'rec'; } catch (e) { Alpine.store('app').fail(e); } },
+    factsLine(f) {
+      const x = f.facts || {}; const bits = [];
+      if (x.document_type) bits.push(x.document_type);
+      if (x.cin) bits.push('CIN ' + x.cin); if (x.pan) bits.push('PAN ' + x.pan);
+      if ((x.people || []).length) bits.push((x.people || []).length + ' person(s)');
+      return bits.join(' · ');
+    },
+  };
+}
+
 /* ------------------------------------------------------------------ history */
 function historyPage() {
   return {
@@ -566,7 +788,8 @@ function historyPage() {
 function settingsPage() {
   return {
     s: null, users: [], roles: {}, letterheads: [], packs: [], templates: [], busy: false, logoV: Date.now(),
-    modal: null, uform: {}, pform: {}, lhName: '',
+    modal: null, uform: {}, pform: {}, lhName: '', masters: { category: [], doc_type: [] }, newMaster: { category: '', doc_type: '' },
+    usage: null, backups: [], restoreInfo: null, restoreFile: null, mergeForm: {},
     async init() {
       if (!Alpine.store('app').isAdmin) return;
       await this.load();
@@ -577,11 +800,53 @@ function settingsPage() {
           GET('/api/packs'), GET('/api/templates?status=Approved')]);
         this.s = Object.assign(s, { ai_key: '' }); this.users = u.users; this.roles = u.roles;
         this.letterheads = l.letterheads; this.packs = p.packs; this.templates = t.templates;
+        const [m, u2, b] = await Promise.all([GET('/api/masters'), GET('/api/ai/usage'), GET('/api/backups')]);
+        this.masters = m; this.usage = u2; this.backups = b.backups;
       } catch (e) { Alpine.store('app').fail(e); }
     },
+    async addMaster(kind) {
+      try { await POST('/api/masters/' + kind, { name: this.newMaster[kind] }); this.newMaster[kind] = ''; await this.reloadMasters(); }
+      catch (e) { Alpine.store('app').fail(e); }
+    },
+    async reloadMasters() { this.masters = await GET('/api/masters'); await Alpine.store('app').loadMeta(); },
+    async renameMaster(m) {
+      const n = await uiPrompt(`New name for "${m.name}" (templates using it are updated too):`, 'Rename'); if (!n) return;
+      try { await PUT('/api/masters/item/' + m.id, { name: n }); await this.reloadMasters(); } catch (e) { Alpine.store('app').fail(e); }
+    },
+    showMerge(kind, m) { this.mergeForm = { kind, item: m, into: '' }; this.modal = 'merge'; },
+    async doMerge() {
+      try { await POST(`/api/masters/item/${this.mergeForm.item.id}/merge`, { into: Number(this.mergeForm.into) }); this.modal = null; await this.reloadMasters(); Alpine.store('app').toast('Merged', 'success'); }
+      catch (e) { Alpine.store('app').fail(e); }
+    },
+    async delMaster(m) {
+      if (!await uiConfirm(`Delete "${m.name}"?`, 'Delete')) return;
+      try { await DEL('/api/masters/item/' + m.id); await this.reloadMasters(); } catch (e) { Alpine.store('app').fail(e); }
+    },
+    async checkRestore(ev) {
+      const f = ev.target.files[0]; ev.target.value = ''; if (!f) return;
+      const fd = new FormData(); fd.append('file', f);
+      try { this.restoreInfo = await POST('/api/restore/check', fd); this.restoreFile = f; this.modal = 'restore'; }
+      catch (e) { Alpine.store('app').fail(e); }
+    },
+    async doRestore() {
+      const fd = new FormData(); fd.append('file', this.restoreFile);
+      this.busy = true;
+      try { const r = await POST('/api/restore', fd); this.modal = null; Alpine.store('app').toast(r.message + ' A safety copy of the replaced data was saved: ' + r.safety_backup, 'success', 9000); Alpine.store('app').user = null; }
+      catch (e) { Alpine.store('app').fail(e); }
+      this.busy = false;
+    },
+    async restoreServer(b) {
+      if (!await uiConfirm(`Restore "${b.name}"?\n\nThis replaces all current clients, drafts, records, templates and history with that backup. A safety copy of today's data is made first.`, 'Restore')) return;
+      this.busy = true;
+      try { const r = await POST(`/api/backups/${encodeURIComponent(b.name)}/restore`); Alpine.store('app').toast(r.message, 'success', 8000); Alpine.store('app').user = null; }
+      catch (e) { Alpine.store('app').fail(e); }
+      this.busy = false;
+    },
+    fmtSize(n) { return n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB'; },
+    fmtNum(n) { return (n || 0).toLocaleString('en-IN'); },
     async save() {
       this.busy = true;
-      try { await PUT('/api/settings', this.s); Alpine.store('app').toast('Settings saved', 'success'); await this.load(); }
+      try { await PUT('/api/settings', this.s); Alpine.store('app').toast('Settings saved', 'success'); await this.load(); await Alpine.store('app').loadMeta(); }
       catch (e) { Alpine.store('app').fail(e); }
       this.busy = false;
     },
@@ -602,7 +867,7 @@ function settingsPage() {
     async deleteLh(l) { if (!await uiConfirm(`Delete letterhead "${l.name}"?`)) return; try { await DEL('/api/letterheads/' + l.id); this.load(); } catch (e) { Alpine.store('app').fail(e); } },
     async backup() {
       this.busy = true;
-      try { const r = await POST('/api/backup'); Alpine.store('app').toast('Backup saved on the server: ' + r.file, 'success', 7000); await this.load(); }
+      try { const r = await POST('/api/backup'); Alpine.store('app').toast('Backup saved: ' + r.file.split(/[\\/]/).pop(), 'success', 7000); await this.load(); }
       catch (e) { Alpine.store('app').fail(e); }
       this.busy = false;
     },

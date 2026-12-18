@@ -181,8 +181,8 @@ def preview_docx(db, p: dict, out: Path) -> Path:
         lh = generator.letterhead_for(db, o, p.get("entity_id")) if o.layout in ("letterhead", "firm") else None
         lay = o.layout if (lh or o.layout in ("plain", "preprinted")) else "plain"
         layout.apply_layout(resolve(t["file_path"]), laid, lay, lh, o.page_numbers,
-                            float(db.get_setting("preprinted_top", "1.9")),
-                            float(db.get_setting("preprinted_bottom", "1.2")))
+                            db.num_setting("preprinted_top", 1.9),
+                            db.num_setting("preprinted_bottom", 1.2))
         templater.render(laid, ctx, out)
     return out
 

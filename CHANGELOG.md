@@ -2,8 +2,31 @@
 
 Each version is tried on the **test** site (branch `develop`) before it goes **live** (branch `main`).
 
-## Unreleased
-- Test copy: AI assist now works in the browser (key stays in that browser only).
+## 2.0.0 — 2026-12-18 (AI drafting assistant)
+- **Drafting assistant**: describe the document in plain words; it finds the client, chooses the approved template
+  (or, if none fits, Claude writes the document), fills it from the client master, the instruction and the client's
+  records, lays it out on the letterhead, runs the accuracy checks and saves the draft
+- **Drafts library**: every draft is saved automatically with all its revisions (assistant, field edits, "ask AI to
+  change", edited Word uploads, restores); statuses Draft → In review → Approved; reopen any time
+- **Accuracy checks** before approval: blanks, CIN/LLPIN, company-name spelling, DIN beside the right person, ceased
+  officers, PANs, registered office, impossible dates, master vs latest MCA record, plus Claude's review against the
+  client's records; approval is blocked until each error is fixed or a partner records the reason
+- **Approve & finalise**: final Word + PDF filed in the client's folder and History (fingerprinted), ready to print
+- **MCA master data import** (the "View Company Master Data" page saved as PDF): first upload creates the client with
+  directors and DINs; later uploads list every change (fields, new / ceased directors) for a partner to approve,
+  untick or correct; scans are read by Claude
+- **Client records**: upload files or a whole folder per client (PDF, Word, images); text and facts (CIN, PAN, DINs,
+  people, dates) are extracted automatically; scans and photos read by Claude
+- **Masters** for categories and document types: no duplicates ("Board Meeting" = "board meetings"), rename / merge,
+  templates can only use master values; existing near-duplicates merged on upgrade
+- **Backup & restore**: one zip with the database, records, drafts and final documents plus a manifest; backups are
+  checked before restoring, a safety copy is made first, newer-version backups are refused; restore from the list
+- **Database**: upgrades run in a transaction with a copy kept before each upgrade; unique CIN / LLPIN / DIN;
+  all-or-nothing writes for multi-step changes
+- **AI settings**: one switch, a separate switch for sending client details, model name in Settings (newer models
+  need no code change), usage and estimated cost per month
+- Test copy: AI works in the browser (key stays in that browser only); blank numeric settings no longer break
+  document building
 
 ## 1.1.0 — 2026-12-16
 - Test and live environments on one server, each with its own database (`deploy/`)

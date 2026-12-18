@@ -30,7 +30,7 @@ from starlette.datastructures import UploadFile  # noqa: E402
 from starlette.requests import Request  # noqa: E402
 from starlette.responses import FileResponse, Response  # noqa: E402
 
-from docgen import db as D, paths  # noqa: E402
+from docgen import ai_client, db as D, paths  # noqa: E402
 
 from . import app as A, auth, service as S  # noqa: E402
 
@@ -175,6 +175,9 @@ async def dispatch(method, path, query, body, form, files, token):
                 if default.dependency is A.admin:
                     user = await A.admin(user)
                 kwargs[name] = user
+            elif isinstance(default, params.File) and ann.replace(" ", "").startswith("list"):
+                kwargs[name] = [UploadFile(file=BytesIO(_bytes(f[2])), filename=str(f[1]))
+                                for f in files if str(f[0]) == name]
             elif isinstance(default, params.File):
                 match = next((f for f in files if str(f[0]) == name), None)
                 if match is None:
@@ -206,6 +209,8 @@ async def dispatch(method, path, query, body, form, files, token):
         return _json(200, result, new_token)
     except HTTPException as e:
         return _json(e.status_code, {"detail": e.detail})
+    except (ValueError, ai_client.AIError) as e:      # same as the server's handler: a plain message
+        return _json(400, {"detail": str(e)})
     except Exception as e:  # show the real error in the page, like the server's log would
         traceback.print_exc()
         return _json(500, {"detail": f"{type(e).__name__}: {e}"})

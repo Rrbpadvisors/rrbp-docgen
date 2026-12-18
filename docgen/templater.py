@@ -186,7 +186,7 @@ def build_context(db, entity_id=None, meeting_id=None, signatory_link_id=None,
     ctx: dict = {"entity": {}, "meeting": {}, "signatory": {}, "doc": {}, "custom": {},
                  "directors": [], "people": [], "kmp": [], "partners": []}
     ctx["doc"]["date"] = date.today().isoformat()
-    ctx["doc"]["place"] = db.get_setting("default_place", "Ahmedabad") if db else "Ahmedabad"
+    ctx["doc"]["place"] = (db.get_setting("default_place", "") if db else "") or "Ahmedabad"
     ctx["firm"] = {"name": "RRBP Advisors", "website": "www.rrbp.in", "email": "cs@rrbp.in"}
     if db and entity_id:
         e = db.entity(entity_id) or {}

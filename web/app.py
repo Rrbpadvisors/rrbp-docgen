@@ -21,7 +21,8 @@ from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, Respon
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from docgen import APP_VERSION, FIRM_NAME, FIRM_WEBSITE, ai_assist, db as D, detector, exporter, layout, paths
+from docgen import APP_VERSION, FIRM_NAME, FIRM_WEBSITE, ai_assist, ai_client, db as D, detector, exporter, layout, paths
+from docgen import records as R
 from docgen import samples, templater
 from docgen.docxutil import doc_text, open_any, resolve, soffice_path
 from docgen.formatters import FILTER_HELP
@@ -79,6 +80,13 @@ async def lifespan(_app):
 
 
 app = FastAPI(title="RRBP DocGen", version=APP_VERSION, lifespan=lifespan, docs_url=None, redoc_url=None)
+
+
+@app.exception_handler(ValueError)
+@app.exception_handler(ai_client.AIError)
+async def plain_error(_request: Request, exc: Exception):
+    """Business-rule problems (duplicate CIN, unknown category, AI switched off...) -> a plain message."""
+    return JSONResponse({"detail": str(exc)}, status_code=400)
 
 
 @app.middleware("http")
@@ -234,7 +242,11 @@ def edit_user(uid: int, body: dict, _=Depends(admin)):
 # ================================================================== reference data
 @app.get("/api/meta")
 def meta(_=Depends(current)):
-    return dict(categories=db.categories(), doc_types=D.DOC_TYPES, entity_types=D.ENTITY_TYPES, roles=D.ROLES,
+    return dict(categories=db.categories(), doc_types=db.doc_types(), entity_types=D.ENTITY_TYPES, roles=D.ROLES,
+                file_kinds=R.KINDS, draft_statuses=["Draft", "In review", "Approved"],
+                mca_fields=[(k, V2.mca.FIELD_LABELS[k]) for k in D.ENTITY_MCA_COLS if k in V2.mca.FIELD_LABELS],
+                ai={"enabled": ai_client.enabled(db), "client_data": ai_client.client_data_allowed(db),
+                    "model": ai_client.model(db)},
                 meeting_types=D.MEETING_TYPES, layouts=layout.LAYOUTS, filters=FILTER_HELP,
                 variables=S.variable_dictionary(),
                 entity_fields=D.ENTITY_FIELDS, person_fields=D.PERSON_FIELDS, meeting_fields=D.MEETING_FIELDS,
@@ -264,7 +276,9 @@ def dashboard(_=Depends(current)):
                 recent=[dict(id=r["id"], title=r["title"], client=r["entity_name"] or "", created=r["created_at"],
                              docx=bool(r["docx_path"]), pdf=bool(r["pdf_path"])) for r in hist],
                 meetings=db.upcoming_meetings(),
-                review=db.q("SELECT id, title, law_ref FROM templates WHERE law_review=1 ORDER BY title"))
+                review=db.q("SELECT id, title, law_ref FROM templates WHERE law_review=1 ORDER BY title"),
+                pending=V2.pending_counts(), drafts=db.drafts(limit=8),
+                mca=db.master_imports(status="Pending")[:8])
 
 
 # ================================================================== templates
@@ -312,6 +326,8 @@ def template_update(tid: int, body: dict, u=Depends(current)):
     meta_ = {k: (body.get(k) if body.get(k) is not None else t[k]) for k in META_KEYS}
     if not (meta_.get("title") or "").strip():
         bad("Title is required.")
+    meta_["category"] = db.master_canonical("category", meta_.get("category"))
+    meta_["doc_type"] = db.master_canonical("doc_type", meta_.get("doc_type"))
     db.update_template_meta(tid, {**meta_, "status": t["status"], "law_review": t["law_review"]})
     if body.get("default_layout") in layout.LAYOUTS:
         db.set_setting(f"template_layout_{tid}", body["default_layout"])
@@ -384,6 +400,8 @@ async def template_import(file: UploadFile = File(...), meta: str = Form("{}"), 
     m = json.loads(meta or "{}")
     m = {k: (m.get(k) or "") for k in META_KEYS}
     m["title"] = m["title"] or Path(file.filename).stem
+    m["category"] = db.master_canonical("category", m.get("category"))
+    m["doc_type"] = db.master_canonical("doc_type", m.get("doc_type"))
     m["status"] = "Draft"
     tid = db.add_template(m, p, "Imported", templater.plain_text(p))
     return {"id": tid}
@@ -448,8 +466,7 @@ def studio_ai(body: dict, _=Depends(current)):
     _, text = _studio_session(body.get("session"))
     known = [S.cand_from_dict(c) for c in body.get("candidates") or []]
     try:
-        items = ai_assist.suggest(text, known, db.get_setting("ai_key", ""),
-                                  db.get_setting("ai_model", ai_assist.DEFAULT_MODEL), db)
+        items = ai_assist.suggest(db, text, known)
     except Exception as e:
         bad(f"AI assist failed: {e}")
     existing = {c.text for c in known}
@@ -476,6 +493,8 @@ def studio_save(body: dict, u=Depends(current)):
     problems = templater.check_template(out)
     status = "Approved" if (m.get("approve") and u["role"] == "admin") else "Draft"
     meta_ = {k: (m.get(k) or "") for k in META_KEYS}
+    meta_["category"] = db.master_canonical("category", meta_.get("category"))
+    meta_["doc_type"] = db.master_canonical("doc_type", meta_.get("doc_type"))
     meta_["status"] = status
     tid = db.add_template(meta_, out, f"Created from sample with {len(acc)} variables", templater.plain_text(out))
     if status == "Approved":
@@ -504,7 +523,7 @@ def entity_detail(eid: int, _=Depends(current)):
     e = _entity_or_404(eid)
     docs = db.q("SELECT id, title, created_at, layout, docx_path, pdf_path, user FROM generated "
                 "WHERE entity_id=? ORDER BY id DESC LIMIT 200", (eid,))
-    return dict(entity=e, people=db.entity_people(eid, False), meetings=db.meetings(eid),
+    return dict(entity=e, people=db.entity_people(eid, False), meetings=db.meetings(eid), **V2.entity_extras(eid),
                 letterheads=[l for l in db.letterheads() if l["entity_id"] == eid],
                 documents=[dict(id=d["id"], title=d["title"], created=d["created_at"], layout=d["layout"],
                                 user=d["user"], docx=bool(d["docx_path"]), pdf=bool(d["pdf_path"])) for d in docs])
@@ -512,6 +531,7 @@ def entity_detail(eid: int, _=Depends(current)):
 
 def _clean_entity(body):
     data = {f: (str(body.get(f) or "").strip()) for f, _ in D.ENTITY_FIELDS}
+    data.update({f: str(body.get(f) or "").strip() for f in D.ENTITY_MCA_COLS if f in body and f != "mca_updated_at"})
     if not data["name"]:
         bad("Name is required.")
     for k in ("cin", "pan", "tan", "gstin", "llpin"):
@@ -775,7 +795,7 @@ def audit(_=Depends(current)):
 
 # ================================================================== settings (admin)
 SETTING_KEYS = ("output_dir", "default_place", "pdf_engine", "preprinted_top", "preprinted_bottom",
-                "pdf_size_limit_mb", "ai_enabled", "ai_model", "backup_dir", "auto_backup")
+                "pdf_size_limit_mb", "ai_enabled", "ai_model", "ai_client_data", "backup_dir", "auto_backup")
 
 
 @app.get("/api/settings")
@@ -784,6 +804,8 @@ def settings(_=Depends(admin)):
     s["output_dir"] = s["output_dir"] or str(paths.data_dir() / "outputs")
     s["backup_dir"] = s["backup_dir"] or str(paths.data_dir() / "backups")
     s["ai_key_set"] = bool(db.get_setting("ai_key"))
+    s["ai_client_data"] = db.get_setting("ai_client_data", "1")
+    s["ai_models"] = ai_client.MODELS
     s["last_backup"] = db.get_setting("last_backup", "never")
     s["data_dir"] = str(paths.data_dir())
     s["pdf"] = {"word": exporter.word_available(), "libreoffice": bool(soffice_path())}
@@ -849,24 +871,37 @@ def backup_download(_=Depends(admin)):
     return FileResponse(out, filename=out.name)
 
 
+def do_restore(path: Path) -> dict:
+    """Restore a backup; keeps today's web accounts if the backup has none (e.g. a desktop-app backup)."""
+    keep_users = db.q("SELECT * FROM users")
+    try:
+        info = db.restore(path)
+    except ValueError:
+        raise
+    except Exception as e:
+        bad(f"Restore failed: {e}")
+    auth.init(db)
+    if auth.user_count(db) == 0:
+        for u in keep_users:
+            cols = [k for k in u if k != "id"]
+            db.exec(f"INSERT INTO users ({', '.join(cols)}) VALUES ({', '.join('?' for _ in cols)})",
+                    tuple(u[k] for k in cols))
+    if not db.get_setting("web_initialised"):
+        db.set_setting("output_dir", str(paths.data_dir() / "outputs"))
+        db.set_setting("web_initialised", "1")
+    return {"ok": True, **info, "message": "Restored. Please sign in again."}
+
+
 @app.post("/api/restore")
 async def restore(file: UploadFile = File(...), _=Depends(admin)):
     p = await _save_upload(file, (".zip",))
-    keep_users = db.q("SELECT * FROM users")
-    try:
-        db.restore(p)
-        auth.init(db)
-        if auth.user_count(db) == 0:  # e.g. a desktop-app backup: keep today's web accounts
-            for u in keep_users:
-                cols = [k for k in u if k != "id"]
-                db.exec(f"INSERT INTO users ({', '.join(cols)}) VALUES ({', '.join('?' for _ in cols)})",
-                        tuple(u[k] for k in cols))
-        if not db.get_setting("web_initialised"):
-            db.set_setting("output_dir", str(paths.data_dir() / "outputs"))
-            db.set_setting("web_initialised", "1")
-    except Exception as e:
-        bad(f"Restore failed: {e}")
-    return {"ok": True, "message": "Restored. Please sign in again."}
+    return do_restore(p)
+
+
+# ================================================================== v2.0 routes (assistant, drafts, records, MCA)
+from . import routes_v2 as V2  # noqa: E402  (needs current/admin/db defined above)
+
+app.include_router(V2.router)
 
 
 # ================================================================== front-end

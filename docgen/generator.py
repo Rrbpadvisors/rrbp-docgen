@@ -100,8 +100,8 @@ def generate(db, template_id: int, ctx: dict, opts: GenOptions, entity_id=None,
             res.warnings.append("No letterhead found - generated on plain layout.")
         layout.apply_layout(src, laid, opts.layout if lh or opts.layout in ("plain", "preprinted") else "plain",
                             lh, opts.page_numbers,
-                            float(db.get_setting("preprinted_top", "1.9")),
-                            float(db.get_setting("preprinted_bottom", "1.2")))
+                            db.num_setting("preprinted_top", 1.9),
+                            db.num_setting("preprinted_bottom", 1.2))
         rendered = td / "rendered.docx"
         templater.render(laid, ctx, rendered)
         if templater.BLANK in templater.plain_text(rendered):
@@ -121,7 +121,7 @@ def generate(db, template_id: int, ctx: dict, opts: GenOptions, entity_id=None,
             res.docx = final_docx
         else:
             final_docx.unlink(missing_ok=True)
-    limit_mb = float(db.get_setting("pdf_size_limit_mb", "0") or 0)
+    limit_mb = db.num_setting("pdf_size_limit_mb", 0)
     if res.pdf and limit_mb and res.pdf.stat().st_size > limit_mb * 1024 * 1024:
         res.warnings.append(f"PDF is larger than the {limit_mb:g} MB limit set in Settings.")
     values = {k: v for k, v in ctx.items() if k in ("entity", "meeting", "signatory", "doc", "custom")}
@@ -173,3 +173,43 @@ def preview_text(db, template_id: int, ctx: dict) -> str:
             return templater.plain_text(out)
         except Exception as e:
             return f"[Preview error: {e}]"
+
+
+def render_docx(db, template_id: int, ctx: dict, layout_mode: str, entity_id, out: Path,
+                page_numbers=False) -> tuple[Path, list[str]]:
+    """Template + data + layout (letterhead / firm / plain / pre-printed) -> one Word file. Not logged."""
+    t = db.template(template_id)
+    if not t:
+        raise ValueError("Template not found")
+    warnings = []
+    opts = GenOptions(layout=layout_mode)
+    with tempfile.TemporaryDirectory() as td:
+        laid = Path(td) / "l.docx"
+        lh = letterhead_for(db, opts, entity_id) if layout_mode in ("letterhead", "firm") else None
+        if layout_mode in ("letterhead", "firm") and not lh:
+            warnings.append("No letterhead found - plain layout used.")
+        lay = layout_mode if (lh or layout_mode in ("plain", "preprinted")) else "plain"
+        layout.apply_layout(resolve(t["file_path"]), laid, lay, lh, page_numbers,
+                            db.num_setting("preprinted_top", 1.9),
+                            db.num_setting("preprinted_bottom", 1.2))
+        templater.render(laid, ctx, out)
+    return out, warnings
+
+
+def apply_layout_to(db, body_docx: Path, layout_mode: str, entity_id, out: Path) -> tuple[Path, list[str]]:
+    """Put a ready-made body (e.g. an AI draft) on the client / firm letterhead."""
+    warnings = []
+    opts = GenOptions(layout=layout_mode)
+    lh = letterhead_for(db, opts, entity_id) if layout_mode in ("letterhead", "firm") else None
+    if layout_mode in ("letterhead", "firm") and not lh:
+        warnings.append("No letterhead found - plain layout used.")
+    lay = layout_mode if (lh or layout_mode in ("plain", "preprinted")) else "plain"
+    layout.apply_layout(body_docx, out, lay, lh, False, db.num_setting("preprinted_top", 1.9),
+                        db.num_setting("preprinted_bottom", 1.2))
+    # the generic client letterhead carries {{ entity.* }} fields - fill them
+    if lh:
+        ctx = templater.build_context(db, entity_id)
+        tmp = out.with_suffix(".lh.docx")
+        templater.render(out, ctx, tmp)
+        tmp.replace(out)
+    return out, warnings

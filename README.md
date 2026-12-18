@@ -1,6 +1,10 @@
 # RRBP DocGen
 
-**RRBP Advisors · www.rrbp.in** — compliance document generator: board and shareholder resolutions, notices, agendas, declarations, applications and regulator letters, in Word and PDF, from approved templates and one client master.
+**RRBP Advisors · www.rrbp.in** — AI-assisted compliance drafting: board and shareholder resolutions, notices, agendas, declarations, applications and regulator letters, in Word and PDF, from approved templates and one client master.
+
+**Version 2.0** adds the drafting assistant (describe the document → finished, checked draft), a drafts library with
+revisions and partner approval, accuracy checks against the client's records, MCA master-data PDF import with
+approve-changes, client-wise records, category / document-type masters, and full backup & restore. See CHANGELOG.md.
 
 | Guide | For |
 |---|---|
@@ -20,5 +24,7 @@
 python tests/test_engine.py     # engine
 python tests/test_web.py        # web app, sign-in, roles, generation
 python tests/test_upgrade.py    # old database upgraded without data loss
+python tests/test_v2.py         # assistant, drafts, checks, MCA import, records, masters, backup/restore
 python tests/e2e_browser.py     # real browser run with screenshots (needs playwright)
+python tests/e2e_v2.py          # browser run of the v2 workflow (Claude replaced by a stand-in)
 ```

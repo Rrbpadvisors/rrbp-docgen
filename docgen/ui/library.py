@@ -29,7 +29,7 @@ class TemplateMetaDialog(QDialog):
         self.category.setCurrentText(meta.get("category") or "Board Meetings")
         self.doc_type = QComboBox()
         self.doc_type.setEditable(True)
-        self.doc_type.addItems(D.DOC_TYPES)
+        self.doc_type.addItems(db.doc_types())
         self.doc_type.setCurrentText(meta.get("doc_type") or "Resolution")
         self.tags = QLineEdit(meta.get("tags") or "")
         self.tags.setPlaceholderText("words that help search, e.g. borrowing 180 bank")

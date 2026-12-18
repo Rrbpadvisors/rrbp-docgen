@@ -21,3 +21,5 @@ jobs:
         run: python tests/test_web.py
       - name: Upgrade test (old database keeps its data)
         run: python tests/test_upgrade.py
+      - name: v2 tests (assistant, drafts, MCA import, records, checks, backup/restore)
+        run: python tests/test_v2.py
