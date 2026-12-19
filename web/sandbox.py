@@ -105,9 +105,20 @@ def _convert(value: str, p: inspect.Parameter):
     return value
 
 
+def _api_routes(routes):
+    """Every APIRoute, also those added with include_router (newer FastAPI keeps them in a wrapper)."""
+    for r in routes:
+        if isinstance(r, APIRoute):
+            yield r
+        elif getattr(r, "original_router", None) is not None:
+            yield from _api_routes(r.original_router.routes)
+        elif getattr(r, "routes", None) and not hasattr(r, "app"):
+            yield from _api_routes(r.routes)
+
+
 def _match(method: str, path: str):
-    for route in A.app.router.routes:
-        if isinstance(route, APIRoute) and method in route.methods:
+    for route in _api_routes(A.app.router.routes):
+        if method in route.methods:
             m = route.path_regex.match(path)
             if m:
                 return route, {k: route.param_convertors[k].convert(v) for k, v in m.groupdict().items()}
@@ -164,8 +175,9 @@ async def dispatch(method, path, query, body, form, files, token):
         for name, p in inspect.signature(route.endpoint).parameters.items():
             default = p.default
             ann = _annotation_name(p)
-            if name in path_params:
-                kwargs[name] = path_params[name]
+            if name in path_params:          # typed like the real server does (e.g. draft id -> int)
+                v = path_params[name]
+                kwargs[name] = _convert(v, p) if isinstance(v, str) else v
             elif ann == "Request":
                 kwargs[name] = request
             elif ann == "Response":

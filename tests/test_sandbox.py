@@ -69,6 +69,23 @@ def main():
     s, sv, _ = c.call("POST", "/api/studio/save", {"session": a["session"], "candidates": a["candidates"],
                                                     "meta": {"title": "Sandbox template", "approve": True}})
     check(s == 200 and sv["status"] == "Approved", "save template")
+    # v2 routes: numbers in the address must arrive as numbers (draft files are named D00001_r2.docx)
+    mca = Path(__file__).resolve().parent / "data" / "mca_master_sample.pdf"
+    s, up, _ = c.call("POST", "/api/mca/upload", form={}, files=[["file", mca.name, mca.read_bytes()]])
+    check(s == 200 and up["is_new"], f"MCA PDF read in the test copy ({s} {str(up)[:300]})")
+    s, ap, _ = c.call("POST", f"/api/mca/imports/{up['import_id']}/approve", {})
+    check(s == 200, "MCA import approved")
+    eid = ap["entity_id"]
+    s, dr, _ = c.call("POST", "/api/assistant/draft", form={"instruction": "Board resolution for opening a bank account",
+                                                            "entity_id": str(eid)}, files=[])
+    check(s == 200, f"assistant draft {dr}")
+    s, r, _ = c.call("PUT", f"/api/drafts/{dr['draft_id']}", {"values": {"custom.bank_name": "HDFC Bank Limited"}})
+    check(s == 200 and r["rev"] == 2, f"draft edited -> revision 2 ({r})")
+    s, r, _ = c.call("POST", f"/api/entities/{eid}/files", form={},
+                     files=[["files", "note.txt", b"CIN U55100GJ2021PTC123456"]])
+    check(s == 200 and r["added"], f"client record added ({r})")
+    s, r, _ = c.call("POST", f"/api/drafts/{dr['draft_id']}/verify", {})
+    check(s == 200 and "issues" in r, "checks run")
     s, logo, h = c.call("GET", "/api/logo")
     check(s == 200 and h["content-type"].startswith("image/"), "logo")
 

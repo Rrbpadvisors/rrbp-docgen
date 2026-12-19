@@ -2,6 +2,10 @@
 
 Each version is tried on the **test** site (branch `develop`) before it goes **live** (branch `main`).
 
+## 2.0.2 — 2026-12-19
+- Fix (test copy): saving a draft failed with "Unknown format code 'd' for object of type 'str'" - numbers in
+  the address now reach the app as numbers, as on the server; v2 routes found with newer FastAPI versions too.
+
 ## 2.0.1 — 2026-12-19
 - Fix: AI requests failed with "`temperature` is deprecated for this model" - the setting is no longer sent.
 
