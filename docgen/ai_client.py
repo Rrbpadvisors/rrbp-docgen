@@ -145,11 +145,13 @@ def _post_browser(body: dict, headers: dict) -> dict:
     raise last
 
 
-def call(db, purpose: str, content, system: str = "", max_tokens: int = 4000, temperature: float = 0.0) -> str:
+def call(db, purpose: str, content, system: str = "", max_tokens: int = 4000) -> str:
     """Send one request; returns Claude's text. `content` is a string or a list of content blocks."""
     require(db)
     m = model(db)
-    body = {"model": m, "max_tokens": max_tokens, "temperature": temperature,
+    # Only the parameters every Claude model accepts: newer models refuse sampling settings such as
+    # temperature ("deprecated for this model"), so none are sent.
+    body = {"model": m, "max_tokens": max_tokens,
             "messages": [{"role": "user", "content": content}]}
     if system:
         body["system"] = system

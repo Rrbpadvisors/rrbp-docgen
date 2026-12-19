@@ -2,6 +2,9 @@
 
 Each version is tried on the **test** site (branch `develop`) before it goes **live** (branch `main`).
 
+## 2.0.1 — 2026-12-19
+- Fix: AI requests failed with "`temperature` is deprecated for this model" - the setting is no longer sent.
+
 ## 2.0.0 — 2026-12-18 (AI drafting assistant)
 - **Drafting assistant**: describe the document in plain words; it finds the client, chooses the approved template
   (or, if none fits, Claude writes the document), fills it from the client master, the instruction and the client's

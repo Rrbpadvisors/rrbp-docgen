@@ -39,6 +39,7 @@ def fake_claude(body, headers):
     text = content if isinstance(content, str) else " ".join(b.get("text", "") for b in content if b.get("type") == "text")
     CALLS.append(text[:120])
     assert headers["x-api-key"] == "sk-ant-test"
+    assert set(body) <= {"model", "max_tokens", "messages", "system"}, f"unexpected request fields: {set(body)}"
     if "APPROVED TEMPLATES" in text:
         if "unusual letter" in text:
             ans = {"template_id": None, "title": "Letter", "values": {}}
